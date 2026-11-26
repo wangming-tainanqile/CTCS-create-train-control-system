@@ -1,0 +1,223 @@
+<img src="docs/banner.svg" alt="CTCS Train Control" width="100%">
+
+# CTCS Train Control
+
+**Minecraft 1.21.1 · NeoForge · Create 6.0.10**
+
+给 Create 的列车加一套“驾驶室”：ICE3 风格速度表、逐车可调的牵引参数、贴在车厢里的常驻信息屏，以及一套会替你看前车的 ATP 防护系统。
+
+> 设计取向不是“再加一个挡视线的 HUD”，而是把运行信息放到**车内的屏幕上**——像真实动车组那样，抬头就能看见，不占用视野中央。
+
+[功能](#功能) · [安装](#安装) · [使用](#使用) · [配置](#配置) · [构建](#从源码构建) · [许可](#许可) · [致谢](#致谢与参考项目)
+
+---
+
+## 功能
+
+### 1. 方块表面常驻显示（默认工作方式）
+
+两块 2 像素厚的薄屏，文字由 `BlockEntityRenderer` 直接画在面板上，**没有 GUI、没有右键弹窗**，放上去就一直显示。
+
+| 方块 | ID | 显示内容 |
+| --- | --- | --- |
+| 列车显示屏 | `cstc:train_display` | 列车名、车速（km/h 大字）、限速 `LIM`、ATP 状态、下一站、站距、下一岔口距离 |
+| 下一站显示屏 | `cstc:station_display` | `NEXT STATION`、站名大字、剩余米数、到站告警 |
+
+屏幕布局：
+
+```
+┌──────────────────────────┐
+│  CTCS EXPRESS            │  ← 列车名
+│                          │
+│   96  km/h               │  ← 车速，超大字号
+│                          │
+│  LIM 120      ATP OK     │  ← 超速变红；OK / SLOW / BRK / OFF
+│                          │
+│  > 中央车站              │  ← 下一站
+│    1320 m                │
+│                          │
+│  JCT 480 m               │  ← 到下一个岔口 / 线路尽头
+└──────────────────────────┘
+```
+
+- **装在车上**：作为列车结构的一部分被组装（超级胶 / 动力轴承），跟着车跑，实时刷新；
+- **放在地上**：服务端每 10 tick 找最近的列车推送数据（站内 32 格、其他位置 48 格），无人值守的站台屏也能用；
+- 没有数据时显示 `CTCS / NO SIGNAL`，表示还没连上车，而不是方块坏了；
+- 夜间可读：渲染使用满亮度光照，不吃方块光照等级。
+
+### 2. 逐车参数：列车电脑
+
+`cstc:train_computer`，装在车上后**直接在车上右键**打开这台车的调参界面，只影响这一列车：
+
+| 参数 | 单位 | 说明 |
+| --- | --- | --- |
+| 加速度 | m/s² | 1.0 – 5.0 比较合理，Create 默认约 3.0 |
+| 最高速度 | km/h | 换算为 `kmh / 72` blocks/tick 后写入 |
+| 起步声音 | — | 无 / 内燃机 / 电机 |
+| 运行声音 | — | 游戏原声 / 电机 / 内燃机 / 蒸汽机 / 自定义 |
+| 自定义音效 ID | — | 选中“自定义”时生效，填命名空间 ID，如 `mymod:train_loop` |
+
+参数存在 `config/cstc_train_profiles.json`，按列车 UUID 索引，退出重进、重启服务器都保留。
+
+### 3. ATP 自动防护
+
+- **门禁**：只有这列车在组装时真的带了 `cstc:atp_module`，列车电脑里的加速度/限速才会解锁，ATP 才会工作；
+- **前车检测**：沿轨道图向前扫描，取最近的前车与本车距离；
+- **制动曲线**：安全速度按 `v = sqrt(2 · a · d · k)` 计算（`k` 为安全系数，默认 0.85），据此给出目标速度；
+- **状态机**：`OK` → `SLOW`（进入减速区）→ `BRK`（紧急制动区），屏幕同步变色，接近车站时播放提示音；
+- **不夺权**：ATP 只做减速与提示，不会强行改变你的目的地或替你停车；超速兜底由列车电脑设定的限速负责。
+
+### 4. 列车连接器
+
+`cstc:train_linker`，用来把“ATP 模块 → 列车 → 屏幕”三者显式绑在一起，适合屏幕不在车上、或想让某块屏只盯某一列车的情况：
+
+1. 右键 **ATP 模块** → 选中；
+2. 右键 **列车**（任意车厢）→ 模块绑定到该列车；
+3. 右键 **显示屏** → 屏幕固定显示这列车。
+
+对同一个 ATP 模块再右键一次即断开。绑定持久化在 `config/cstc_atp_links.json`。
+
+### 5. ICE3 风格速度表（HUD，默认关闭）
+
+`client/DashboardOverlay` 提供的圆形速度表 + 限速环，只在**真正坐在驾驶位**时绘制（通过 Create 的 `ControlsHandler` 判定），乘客看不到。
+因为多数人更喜欢屏幕方块，**默认关闭**；想要就改 `config/cstc.json` 里的 `hudEnabled`。
+
+---
+
+## 安装
+
+### 依赖
+
+| 组件 | 版本 |
+| --- | --- |
+| Minecraft | 1.21.1 |
+| NeoForge | 21.1.248 及以上 |
+| Create | 6.0.10 及以上（`6.0.10-281` 测试通过） |
+| Java | 21 |
+
+> Create 版本必须匹配：本项目有 4 个 Mixin 注入 Create 的内部方法，版本不符会在启动时直接崩溃并提示注入失败。
+
+### 步骤
+
+1. 安装 NeoForge 21.1.248+ 的 1.21.1 实例；
+2. 把 `create-6.0.10-*.jar` 放进 `mods/`；
+3. 把 `cstc-1.0.0.jar` 放进 `mods/`（客户端与服务端都要）；
+4. **完全退出游戏**再启动（只退回主菜单不会重新加载 mixin）。
+
+---
+
+## 使用
+
+### 物品一览
+
+都在创造模式物品栏的独立标签 **「CTCS 列车控制」** 里：
+
+- 列车电脑 `cstc:train_computer`
+- ATP 模块 `cstc:atp_module`
+- 列车显示屏 `cstc:train_display`
+- 下一站显示屏 `cstc:station_display`
+- 列车连接器 `cstc:train_linker`
+
+### 快速上手
+
+1. 造一列车，把 **列车电脑**、**ATP 模块**、**显示屏** 用超级胶粘进车厢结构（屏幕建议贴内壁或车头，正面朝外）；
+2. 组装成列车；
+3. 上车右键 **列车电脑** → 设加速度 2.5、最高速度 120、运行声音“电机” → 应用；
+4. 起步，看屏幕：速度、`LIM 120`、`ATP OK`、下一站和站距都会自己刷新。
+
+### 岔口距离 `JCT`
+
+从车头所在的 `TravellingPoint` 出发，沿 `TrackGraph` 向前走，累加轨道长度，直到遇到出口数 > 1 的节点（岔口）或 0（线路尽头）。
+显示 `JCT --` 说明车头下方没识别到轨道边，把车往后推一点让车头踩稳轨道即可。
+
+---
+
+## 配置
+
+`config/cstc.json`（首次启动自动生成）：
+
+| 键 | 默认 | 说明 |
+| --- | --- | --- |
+| `hudEnabled` | `false` | 是否显示 ICE3 速度表 HUD |
+| `atpEnabled` | `true` | ATP 总开关 |
+| `maxScanDistance` | `160.0` | 前车扫描最大距离（格） |
+| `slowdownDistance` | `70.0` | 进入减速区的距离 |
+| `emergencyDistance` | `32.0` | 进入紧急制动区的距离 |
+| `finalStopDistance` | `5.0` | 认为“已到站”的距离 |
+| `safetyFactor` | `0.85` | 制动曲线安全系数，越小越保守 |
+| `stationWarningDistance` | `30.0` | 到站提示音触发距离 |
+| `debugLogging` | `false` | 输出 `[CTCS]` 调试日志 |
+
+其他数据文件：`config/cstc_train_profiles.json`（逐车参数）、`config/cstc_atp_links.json`（连接器绑定）。
+
+---
+
+## 从源码构建
+
+```bash
+# JDK 21
+./gradlew build
+# 产物：build/libs/cstc-1.0.0.jar
+```
+
+> 本仓库的 `build.gradle` 保留了作者本地网络环境的两处适配：NeoForge Maven 走 BMCLAPI 镜像、`localrepo/` 提供本地 shim。`localrepo/`、`tools/`、`refs/` 已在 `.gitignore` 中排除，不会随仓库分发。网络正常时把 `repositories` 里的镜像换回官方地址即可。
+
+### 项目结构
+
+```
+src/main/java/com/cstc/
+├── CSTCMod.java                 注册入口（方块/物品/方块实体/网络包）
+├── block/                       方块、方块实体、屏幕 GUI
+├── client/                      BER 渲染、HUD、客户端数据填充
+├── item/                        列车连接器
+├── mixin/                       Create 注入（速度、限速、交互、声音）
+├── network/                     自定义包与快照下发
+├── train/                       ATP 控制器、参数存储、轨道距离计算
+└── config/CSTCConfig.java       cstc.json
+```
+
+---
+
+## 已知限制
+
+- 只在单人 / LAN 上完整测试过，专用服务器尚未充分验证；
+- 列车参数按 **列车 UUID** 存在 `config/` 而不是存档里，换存档后同一列车 ID 才会串上；
+- Mixin 绑定了 Create 6.0.10 的内部方法签名，升级 Create 大版本需要重新适配；
+- 屏幕文字使用原版字体批量绘制，超长站名会自动截断。
+
+---
+
+## 许可
+
+本项目使用 **CTCS Train Control Source-Available License v1.0**（见 [LICENSE](LICENSE)）。要点：
+
+1. **使用源代码前必须先告知作者**——把代码复制/改造进自己的项目、发布衍生作品、再分发源码，都需要先通过 GitHub Issue 说明用途并取得同意（仅阅读、学习、自用编译无需告知）；
+2. **产物禁止商用**——由本仓库编译出的 jar、整合包、服务端包等，不得用于售卖、付费下载、付费整合包/服务器等任何商业用途（视频、直播等内容创作可正常变现）；
+3. **必须标注来源**——任何分发或二次开发都要注明：
+   `Based on CTCS Train Control — https://github.com/wangming-tainanqile/CTCS-create-train-control-system`
+
+这不是 OSI 认可的开源许可证，请按“源码可见”理解。
+
+---
+
+## 致谢与参考项目
+
+实现过程中参考了下列项目的公开行为、API 语义与算法思路，**未复制其源码**（详见 [NOTICE.md](NOTICE.md)）：
+
+- **[Create](https://github.com/Creators-of-Create/Create)** — 列车、轨道图、仪表盘的 API 基础；
+- **[Create Railways Navigator](https://github.com/MisterJulsen/Create-Train-Navigator)**（LGPL-3.0）— 确认 `navigation.destination` / `distanceToDestination` 的语义，以及 `advanced_display` 这类“朝外面板”的呈现思路；
+- **[Create Realism](https://github.com/stacode123/CreateRealism)**（MIT）— 制动曲线 `v = sqrt(2·a·d·k)` 与安全系数分级的设计思路；
+- **[Create: Dynamic Blocking / Create_ATP](https://github.com/wess09/Create_ATP)** — 沿轨道图扫描前车、动态闭塞的思路；
+- **[Create: Individual Train Speeds](https://modrinth.com/mod/create-individual-train-speeds)** — 逐车速度上限的产品思路参考。
+
+Create Realism 的 MIT 许可原文按许可要求保留在 `NOTICE.md` 中。
+
+---
+
+## 贡献者
+
+- **wangming-tainanqile**（仓库所有者，[@wangming-tainanqile](https://github.com/wangming-tainanqile)）— 需求、设计取舍、测试与实机调参
+- **hy4-flash** — 协同开发
+- **deepseekv4.1** — 协同开发
+
+问题与建议请开 Issue；使用源代码前请先按 [LICENSE](LICENSE) 第 2 条告知。

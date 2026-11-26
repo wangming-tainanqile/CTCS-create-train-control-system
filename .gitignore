@@ -1,0 +1,36 @@
+# ---- Gradle / build output ----
+.gradle/
+build/
+out/
+*.class
+
+# ---- Local build workarounds (NOT redistributed) ----
+# localrepo/ holds machine-local Maven shims for a restricted network,
+# tools/ holds a portable JDK + Gradle, refs/ holds decompiled reference
+# sources. None of them belong in the repository.
+localrepo/
+tools/
+refs/
+
+# ---- Run directories & logs ----
+run/
+run-server/
+logs/
+*.log
+
+# ---- IDE ----
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+bin/
+eclipse/
+
+# ---- OS ----
+.DS_Store
+Thumbs.db
+desktop.ini

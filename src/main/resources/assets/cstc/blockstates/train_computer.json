@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": { "model": "cstc:block/train_computer" },
+    "facing=south": { "model": "cstc:block/train_computer", "y": 180 },
+    "facing=west": { "model": "cstc:block/train_computer", "y": 270 },
+    "facing=east": { "model": "cstc:block/train_computer", "y": 90 }
+  }
+}

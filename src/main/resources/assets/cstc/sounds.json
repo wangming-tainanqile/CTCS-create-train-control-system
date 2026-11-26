@@ -1,0 +1,26 @@
+{
+  "diesel_start": {
+    "sounds": [{ "name": "cstc:diesel_start", "volume": 0.9, "pitch": 1.0 }],
+    "subtitle": "cstc.subtitle.diesel_start"
+  },
+  "electric_start": {
+    "sounds": [{ "name": "cstc:electric_start", "volume": 0.8, "pitch": 1.0 }],
+    "subtitle": "cstc.subtitle.electric_start"
+  },
+  "diesel_loop": {
+    "sounds": [{ "name": "cstc:diesel_loop", "volume": 0.7, "pitch": 1.0 }],
+    "subtitle": "cstc.subtitle.diesel_loop"
+  },
+  "electric_loop": {
+    "sounds": [{ "name": "cstc:electric_loop", "volume": 0.6, "pitch": 1.0 }],
+    "subtitle": "cstc.subtitle.electric_loop"
+  },
+  "steam_loop": {
+    "sounds": [{ "name": "cstc:steam_loop", "volume": 0.6, "pitch": 1.0 }],
+    "subtitle": "cstc.subtitle.steam_loop"
+  },
+  "station_alert": {
+    "sounds": [{ "name": "cstc:station_alert", "volume": 0.8, "pitch": 1.0 }],
+    "subtitle": "cstc.subtitle.station_alert"
+  }
+}

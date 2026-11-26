@@ -1,0 +1,105 @@
+CTCS Train Control — Source-Available License v1.0
+CTCS 列车控制 — 源码可见许可协议 1.0
+
+Copyright (c) 2026 CTCS Train Control contributors
+Project: https://github.com/wangming-tainanqile/CTCS-create-train-control-system
+
+本协议同时以中文与英文书写，两种文本如有冲突，以中文文本为准。
+This license is written in Chinese and English. If the two texts conflict,
+the Chinese text prevails.
+
+重要提示 / IMPORTANT
+--------------------
+这不是一个 OSI 认可的开源许可证。源代码是公开可见的，但使用（尤其是把代码
+用于你自己的项目、或分发任何编译产物）受到本协议的限制。请先读完再动手。
+This is NOT an OSI-approved open source license. The source is publicly
+visible, but its use — in particular reusing the code in your own project or
+distributing any compiled artifact — is restricted by the terms below.
+
+1. 许可授予 / Grant
+   在完全遵守本协议的前提下，作者授予你一项非独占、不可转让、可撤销的许可，
+   允许你阅读、学习、修改本软件源代码，并在非商业场景下使用与分享。
+   Subject to full compliance with this license, the author grants you a
+   non-exclusive, non-transferable, revocable license to read, study and
+   modify the source code, and to use and share it for non-commercial
+   purposes.
+
+2. 使用源代码须先告知作者 / Notify the author before using the source
+   2.1 下列行为，必须在开始使用之前，通过 GitHub Issue（或作者公开的其他
+       联系方式）告知作者，说明你的用途、项目名称与仓库地址，并取得作者的
+       明确同意：
+       (a) 将本软件源代码的全部或任何部分复制、粘贴、改造进你自己的项目；
+       (b) 基于本软件源代码制作衍生作品并发布；
+       (c) 再分发本软件源代码（无论是否修改）。
+   2.2 未事先告知并取得同意即实施上述行为，视为违反本协议，你获得的全部
+       授权立即自动终止，作者保留追究的权利。
+   2.3 仅阅读、学习、以及为自用而编译并在自己的单人存档 / 私人服务器中运行，
+       无需事先告知。
+   2.1 You must, before you start, notify the author through a GitHub Issue
+       (or another public contact channel) of your intended use, project name
+       and repository URL, and obtain the author's explicit permission, if you:
+       (a) copy any part of this source code into your own project;
+       (b) create and publish a derivative work based on this source code;
+       (c) redistribute this source code, modified or not.
+   2.2 Doing any of the above without prior notice and permission violates
+       this license; all rights granted to you terminate immediately.
+   2.3 Reading, studying, and compiling for your own single-player world or
+       private server requires no notice.
+
+3. 禁止商业利用产物 / No commercial use of artifacts
+   3.1 由本仓库源代码（含任何修改版本）编译或衍生出的二进制产物，包括但不限于
+       jar 文件、整合包、服务端包、容器镜像、付费下载或订阅制服务，不得用于
+       任何直接或间接的商业目的，包括但不限于：售卖、付费墙后分发、
+       付费整合包或付费服务器、以广告或订阅为主要变现方式的分发。
+   3.2 例外：以本 Mod 为内容的视频、直播、文章等创作内容可以正常变现，
+       但必须按第 4 条标注来源。
+   3.1 Binaries compiled from or derived from this source code — including
+       modified versions — such as jar files, modpacks, server packs, container
+       images, paid downloads or subscription services, must not be used for
+       any commercial purpose, including but not limited to selling, paywalled
+       distribution, paid modpacks or paid servers, and distribution whose main
+       monetization is advertising or subscriptions.
+   3.2 Exception: videos, streams and articles *about* this mod may be
+       monetized normally, provided attribution per Section 4 is given.
+
+4. 必须标注来源 / Attribution required
+   4.1 任何分发、发布、整合或二次开发，都必须在显著位置（README、发布页、
+       整合包介绍、视频简介等）注明：
+       Based on CTCS Train Control — https://github.com/wangming-tainanqile/CTCS-create-train-control-system
+   4.2 不得删除或修改源代码、jar 内以及 NOTICE.md 中已有的版权声明与致谢。
+   4.1 Any distribution, release, modpack inclusion or derivative work must
+       clearly state, in a prominent place (README, release page, modpack
+       description, video description, etc.):
+       Based on CTCS Train Control — https://github.com/wangming-tainanqile/CTCS-create-train-control-system
+   4.2 Existing copyright notices and credits in the source, in the jar, and in
+       NOTICE.md must not be removed or altered.
+
+5. 保留权利 / Reservation of rights
+   作者保留一切未明确授予的权利。作者可随时发布本协议的新版本；已经发布的
+   版本仍按其发布时所适用的协议条款执行。
+   All rights not expressly granted are reserved. The author may publish new
+   versions of this license; already released versions remain governed by the
+   terms that applied at their release.
+
+6. 第三方组件 / Third-party components
+   Minecraft、NeoForge、Create 及其相关代码与资源归其各自权利人所有，本项目
+   不捆绑也不重新授权它们。所参考的第三方项目及其许可证见 NOTICE.md。
+   Minecraft, NeoForge, Create and related code and assets belong to their
+   respective owners; this project neither bundles nor relicenses them.
+   Referenced third-party projects and their licenses are listed in NOTICE.md.
+
+7. 无担保与责任限制 / No warranty, limitation of liability
+   本软件按“现状”提供，不附带任何明示或默示的担保，包括但不限于适销性、
+   特定用途适用性与不侵权担保。在任何情况下，作者均不对因使用或无法使用本
+   软件而产生的任何索赔、损害或其他责任负责，无论是在合同、侵权或其他方面。
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+   ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+   WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+8. 终止 / Termination
+   你一旦违反本协议任何条款，本协议授予你的全部权利立即终止，无需另行通知。
+   Upon any breach of these terms, all rights granted to you terminate
+   immediately, without further notice.

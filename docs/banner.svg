@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="260" viewBox="0 0 1000 260" role="img" aria-label="CTCS Train Control">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0a1220"/>
+      <stop offset="55%" stop-color="#0d1a2b"/>
+      <stop offset="100%" stop-color="#060b14"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#4fc3f7"/>
+      <stop offset="60%" stop-color="#67e8c3"/>
+      <stop offset="100%" stop-color="#4fc3f7" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#1b3550" stroke-width="1" opacity="0.55"/>
+    </pattern>
+  </defs>
+
+  <rect width="1000" height="260" fill="url(#bg)"/>
+  <rect width="1000" height="260" fill="url(#grid)"/>
+  <rect x="0" y="0" width="1000" height="3" fill="url(#accent)"/>
+
+  <!-- speed gauge -->
+  <g transform="translate(148 130)" fill="none" stroke-linecap="round">
+    <circle r="74" stroke="#17324c" stroke-width="10"/>
+    <path d="M-52 52 A 74 74 0 1 1 52 52" stroke="#4fc3f7" stroke-width="10" opacity="0.95" transform="rotate(0)"/>
+    <g stroke="#2a4a6b" stroke-width="3">
+      <path d="M0 -66 V-56"/><path d="M46 -46 L40 -40"/><path d="M66 0 H56"/>
+      <path d="M-46 -46 L-40 -40"/><path d="M-66 0 H-56"/>
+    </g>
+    <path d="M0 14 L34 -34" stroke="#67e8c3" stroke-width="5"/>
+    <circle r="7" fill="#67e8c3" stroke="none"/>
+  </g>
+  <text x="148" y="212" text-anchor="middle" font-family="monospace" font-size="17" fill="#7fb6dd">120 km/h</text>
+
+  <!-- title -->
+  <text x="262" y="104" font-family="'Segoe UI',Arial,sans-serif" font-size="52" font-weight="700" fill="#eaf4ff" letter-spacing="1.5">CTCS</text>
+  <text x="410" y="104" font-family="'Segoe UI',Arial,sans-serif" font-size="52" font-weight="300" fill="#7fd7f5" letter-spacing="1.5">Train Control</text>
+
+  <text x="264" y="146" font-family="'Segoe UI',Arial,sans-serif" font-size="20" fill="#9dbdd6">
+    ICE3-style speedometer · Train computer · ATP safety braking
+  </text>
+
+  <g font-family="monospace" font-size="14" fill="#5e93b8">
+    <text x="264" y="192">MINECRAFT 1.21.1</text>
+    <text x="430" y="192">NEOFORGE 21.1</text>
+    <text x="576" y="192">CREATE 6.0.10</text>
+  </g>
+
+  <g transform="translate(264 208)">
+    <rect x="0" y="0" width="120" height="22" rx="4" fill="#10283d" stroke="#255a7d"/>
+    <text x="10" y="16" font-family="monospace" font-size="12" fill="#67e8c3">DISPLAY BLOCK</text>
+    <rect x="128" y="0" width="112" height="22" rx="4" fill="#10283d" stroke="#255a7d"/>
+    <text x="138" y="16" font-family="monospace" font-size="12" fill="#67e8c3">ATP MODULE</text>
+    <rect x="248" y="0" width="120" height="22" rx="4" fill="#10283d" stroke="#255a7d"/>
+    <text x="258" y="16" font-family="monospace" font-size="12" fill="#67e8c3">TRAIN LINKER</text>
+  </g>
+</svg>

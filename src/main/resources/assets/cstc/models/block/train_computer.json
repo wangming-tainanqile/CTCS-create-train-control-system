@@ -1,0 +1,12 @@
+{
+  "parent": "block/cube",
+  "textures": {
+    "particle": "cstc:block/train_computer",
+    "down": "cstc:block/train_computer",
+    "up": "cstc:block/train_computer",
+    "north": "cstc:block/train_computer",
+    "south": "cstc:block/train_computer",
+    "west": "cstc:block/train_computer",
+    "east": "cstc:block/train_computer"
+  }
+}

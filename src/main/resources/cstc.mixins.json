@@ -1,0 +1,19 @@
+{
+  "required": true,
+  "package": "com.cstc.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "minVersion": "0.8",
+  "mixins": [
+    "NavigationMixin",
+    "TrainMixin",
+    "ContraptionInteractionMixin",
+    "CarriageControlMixin"
+  ],
+  "client": [
+    "client.CarriageSoundsMixin"
+  ],
+  "server": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

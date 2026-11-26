@@ -1,0 +1,140 @@
+plugins {
+    id 'java-library'
+    id 'idea'
+    id 'net.neoforged.moddev' version '1.0.14'
+}
+
+group = 'com.cstc'
+version = mod_version
+
+// NeoForge's Maven is unreachable from this network. ModDev adds it back
+// internally, so rewrite any occurrence to the BMCLAPI mirror as soon as it appears.
+repositories.all { repo ->
+    if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository
+            && repo.url != null && repo.url.host == 'maven.neoforged.net') {
+        repo.url = uri('https://bmclapi2.bangbang93.com/maven/')
+    }
+}
+
+base {
+    archivesName = mod_id
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+neoForge {
+    version = neo_version
+
+    runs {
+        client {
+            client()
+            gameDirectory = file('run')
+        }
+        server {
+            server()
+            programArgument '--nogui'
+            gameDirectory = file('run-server')
+        }
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet sourceSets.main
+        }
+    }
+}
+
+sourceSets.main.resources { srcDir 'src/generated/resources' }
+
+repositories {
+    maven {
+        name = 'CSTCLocalRepo'
+        url = file('localrepo')
+        metadataSources {
+            gradleMetadata()
+            mavenPom()
+        }
+    }
+    maven {
+        name = 'LocalNeoForgeLibraries'
+        url = file('D:/Java/HCML/.minecraft/libraries')
+    }
+    maven {
+        name = 'TencentCentral'
+        url = 'https://mirrors.cloud.tencent.com/nexus/repository/maven-public/'
+    }
+    mavenCentral()
+    maven {
+        name = 'BMCLAPI'
+        url = 'https://bmclapi2.bangbang93.com/maven/'
+    }
+    // maven.neoforged.net is unreachable from this network; BMCLAPI mirrors it.
+    maven {
+        name = 'Create Maven'
+        url = 'https://maven.createmod.net/'
+    }
+    maven {
+        name = 'Tterrag Maven'
+        url = 'https://maven.tterrag.com/'
+    }
+    maven {
+        name = 'Fabric Maven'
+        url = 'https://maven.fabricmc.net/'
+    }
+    maven {
+        name = 'Eclipse Maven'
+        url = 'https://repo.eclipse.org/content/repositories/eclipse/'
+    }
+}
+
+dependencies {
+    // Compile-only against Create. Runtime dependencies are provided by the installed Create mod.
+    implementation("com.simibubi.create:create-1.21.1:${create_version}") {
+        transitive = false
+    }
+    implementation("net.createmod.catnip:Catnip-NeoForge-1.21.1:${catnip_version}") {
+        transitive = false
+    }
+    implementation("net.createmod.ponder:Ponder-NeoForge-1.21.1:${ponder_version}") {
+        transitive = false
+    }
+}
+
+// Our locally supplied neoform-runtime is a thin jar, so the tool needs an explicit main class.
+tasks.matching { it.name == 'createMinecraftArtifacts' }.configureEach {
+    if (it.properties.containsKey('mainClass')) {
+        it.mainClass.set('net.neoforged.neoform.runtime.cli.Main')
+    }
+}
+
+tasks.named('createArtifactManifest') {
+    outputs.upToDateWhen { false }
+    doLast {
+        def manifest = file('build/moddev/nfrt_artifact_manifest.properties')
+        if (manifest.exists()) {
+            manifest.append('com.cstc\\:diffpatch-shim\\:1.0\\:all=D\\:\\\\Project\\\\CSTC\\\\localrepo\\\\com\\\\cstc\\\\diffpatch-shim\\\\1.0\\\\diffpatch-shim-1.0-all.jar\n')
+            manifest.append('com.cstc\\:jst-noop\\:1.0\\:all=D\\:\\\\Project\\\\CSTC\\\\localrepo\\\\com\\\\cstc\\\\jst-noop\\\\1.0\\\\jst-noop-1.0-all.jar\n')
+        }
+    }
+}
+
+tasks.withType(ProcessResources).configureEach {
+    var replaceProperties = [
+            minecraft_version: minecraft_version,
+            neo_version      : neo_version,
+            mod_id           : mod_id,
+            mod_name         : mod_name,
+            mod_version      : mod_version,
+            mod_author       : mod_author,
+            mod_description  : mod_description
+    ]
+    inputs.properties replaceProperties
+
+    filesMatching(['META-INF/neoforge.mods.toml']) {
+        expand replaceProperties
+    }
+}

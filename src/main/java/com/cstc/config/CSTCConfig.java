@@ -1,0 +1,79 @@
+package com.cstc.config;
+
+import com.cstc.CSTCMod;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import net.neoforged.fml.loading.FMLPaths;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/**
+ * Runtime configuration for the speedometer, train computer and ATP.
+ */
+public final class CSTCConfig {
+
+    public static boolean hudEnabled = false;
+    public static boolean atpEnabled = true;
+    public static double maxScanDistance = 160.0;
+    public static double slowdownDistance = 70.0;
+    public static double emergencyDistance = 32.0;
+    public static double finalStopDistance = 5.0;
+    public static double safetyFactor = 0.85;
+    public static double stationWarningDistance = 30.0;
+    public static boolean debugLogging = false;
+
+    private static final Path FILE = FMLPaths.CONFIGDIR.get().resolve("cstc.json");
+
+    private CSTCConfig() {
+    }
+
+    public static void load() {
+        if (!Files.exists(FILE)) {
+            save();
+            return;
+        }
+        try {
+            JsonObject o = JsonParser.parseString(Files.readString(FILE, StandardCharsets.UTF_8)).getAsJsonObject();
+            hudEnabled = getBool(o, "hudEnabled", hudEnabled);
+            atpEnabled = getBool(o, "atpEnabled", atpEnabled);
+            maxScanDistance = getDouble(o, "maxScanDistance", maxScanDistance);
+            slowdownDistance = getDouble(o, "slowdownDistance", slowdownDistance);
+            emergencyDistance = getDouble(o, "emergencyDistance", emergencyDistance);
+            finalStopDistance = getDouble(o, "finalStopDistance", finalStopDistance);
+            safetyFactor = getDouble(o, "safetyFactor", safetyFactor);
+            stationWarningDistance = getDouble(o, "stationWarningDistance", stationWarningDistance);
+            debugLogging = getBool(o, "debugLogging", debugLogging);
+        } catch (Exception e) {
+            CSTCMod.LOGGER.error("[CTCS] Failed to load config", e);
+        }
+    }
+
+    public static void save() {
+        try {
+            JsonObject o = new JsonObject();
+            o.addProperty("hudEnabled", hudEnabled);
+            o.addProperty("atpEnabled", atpEnabled);
+            o.addProperty("maxScanDistance", maxScanDistance);
+            o.addProperty("slowdownDistance", slowdownDistance);
+            o.addProperty("emergencyDistance", emergencyDistance);
+            o.addProperty("finalStopDistance", finalStopDistance);
+            o.addProperty("safetyFactor", safetyFactor);
+            o.addProperty("stationWarningDistance", stationWarningDistance);
+            o.addProperty("debugLogging", debugLogging);
+            Files.createDirectories(FILE.getParent());
+            Files.writeString(FILE, o.toString(), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            CSTCMod.LOGGER.error("[CTCS] Failed to save config", e);
+        }
+    }
+
+    private static boolean getBool(JsonObject o, String key, boolean fallback) {
+        return o.has(key) ? o.get(key).getAsBoolean() : fallback;
+    }
+
+    private static double getDouble(JsonObject o, String key, double fallback) {
+        return o.has(key) ? o.get(key).getAsDouble() : fallback;
+    }
+}
