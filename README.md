@@ -1,10 +1,11 @@
+#此内容由deepseekV4-flash撰写，模组名称灵感来源于中国列车控制系统
 <img src="docs/banner.svg" alt="CTCS Train Control" width="100%">
 
 # CTCS Train Control
 
 **Minecraft 1.21.1 · NeoForge · Create 6.0.10**
 
-给 Create 的列车加一套“驾驶室”：ICE3 风格速度表、逐车可调的牵引参数、贴在车厢里的常驻信息屏，以及一套会替你看前车的 ATP 防护系统。
+给 Create 的列车加一套“驾驶室”：风格速度表、逐车可调的牵引参数、贴在车厢里的常驻信息屏，以及一套会替你看前车的 ATP 防护系统。
 
 > 设计取向不是“再加一个挡视线的 HUD”，而是把运行信息放到**车内的屏幕上**——像真实动车组那样，抬头就能看见，不占用视野中央。
 
