@@ -41,7 +41,5 @@
   "cstc.subtitle.motor": "Traction motor",
   "cstc.subtitle.inverter": "VVVF inverter",
   "chat.cstc.display_bound": "Display linked to train: %s",
-  "gui.cstc.display_hint": "Mount on a wall; data shows on the screen itself",
-  "item.cstc.train_linker": "Train Linker",
-  "block.cstc.train_linker": "Train Linker"
+  "gui.cstc.display_hint": "Mount on a wall; data shows on the screen itself"
 }

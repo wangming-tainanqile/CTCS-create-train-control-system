@@ -98,8 +98,6 @@ public class CSTCMod {
             ITEMS.registerSimpleBlockItem(TRAIN_DISPLAY_BLOCK);
     public static final DeferredHolder<net.minecraft.world.item.Item, BlockItem> STATION_DISPLAY_ITEM =
             ITEMS.registerSimpleBlockItem(STATION_DISPLAY_BLOCK);
-    public static final DeferredHolder<net.minecraft.world.item.Item, com.cstc.item.TrainLinkerItem> TRAIN_LINKER_ITEM =
-            ITEMS.register("train_linker", com.cstc.item.TrainLinkerItem::new);
 
     public static final DeferredHolder<SoundEvent, SoundEvent> DIESEL_START = registerSound("diesel_start");
     public static final DeferredHolder<SoundEvent, SoundEvent> ELECTRIC_START = registerSound("electric_start");
@@ -128,7 +126,6 @@ public class CSTCMod {
                         output.accept(ATP_MODULE_ITEM.get());
                         output.accept(TRAIN_DISPLAY_ITEM.get());
                         output.accept(STATION_DISPLAY_ITEM.get());
-                        output.accept(TRAIN_LINKER_ITEM.get());
                     })
                     .build());
 
@@ -139,7 +136,6 @@ public class CSTCMod {
 
         CSTCConfig.load();
         TrainProfileStore.load();
-        com.cstc.train.AtpLinkStore.load();
 
         BLOCKS.register(modEventBus);
         ITEMS.register(modEventBus);
@@ -189,13 +185,11 @@ public class CSTCMod {
             event.accept(ATP_MODULE_ITEM.get());
             event.accept(TRAIN_DISPLAY_ITEM.get());
             event.accept(STATION_DISPLAY_ITEM.get());
-            event.accept(TRAIN_LINKER_ITEM.get());
         }
     }
 
     private void onServerStopping(ServerStoppingEvent event) {
         TrainProfileStore.save();
-        com.cstc.train.AtpLinkStore.save();
         CSTCConfig.save();
     }
 }

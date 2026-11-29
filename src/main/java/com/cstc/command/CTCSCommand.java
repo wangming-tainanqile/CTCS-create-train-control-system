@@ -3,7 +3,6 @@ package com.cstc.command;
 import com.cstc.CSTCMod;
 import com.cstc.config.CSTCConfig;
 import com.cstc.network.ClientboundFixPacket;
-import com.cstc.train.AtpLinkStore;
 import com.cstc.train.TrainModules;
 import com.cstc.train.TrainProfile;
 import com.cstc.train.TrainProfileStore;
@@ -38,13 +37,11 @@ public final class CTCSCommand {
         // Re-read all persistent data from disk, then push a client reset so
         // stale sound loops / cached train states are thrown away immediately.
         TrainProfileStore.load();
-        AtpLinkStore.load();
         CSTCConfig.load();
         PacketDistributor.sendToPlayer(player, new ClientboundFixPacket());
 
         say(player, "§b[CTCS] 诊断报告 — 配置已重新载入，声音状态已重置");
-        say(player, "§7配置：列车参数 " + TrainProfileStore.all().size()
-                + " 条，ATP 连接 " + AtpLinkStore.count() + " 条，HUD="
+        say(player, "§7配置：列车参数 " + TrainProfileStore.all().size() + " 条，HUD="
                 + (CSTCConfig.hudEnabled ? "开" : "关") + "，ATP="
                 + (CSTCConfig.atpEnabled ? "开" : "关"));
 

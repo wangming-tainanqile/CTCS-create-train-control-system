@@ -41,7 +41,5 @@
   "cstc.subtitle.motor": "牵引电机声",
   "cstc.subtitle.inverter": "VVVF 逆变器声",
   "chat.cstc.display_bound": "显示屏已连接列车：%s",
-  "gui.cstc.display_hint": "贴墙放置，数据自动显示在屏幕上",
-  "item.cstc.train_linker": "列车连接器",
-  "block.cstc.train_linker": "列车连接器"
+  "gui.cstc.display_hint": "贴墙放置，数据自动显示在屏幕上"
 }
