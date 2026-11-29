@@ -22,6 +22,8 @@ public final class CSTCConfig {
     public static double finalStopDistance = 5.0;
     public static double safetyFactor = 0.85;
     public static double stationWarningDistance = 30.0;
+    /** When true, a slower train asked to give way steers RIGHT into the next siding. */
+    public static boolean passingSidingEnabled = true;
     public static boolean debugLogging = false;
 
     private static final Path FILE = FMLPaths.CONFIGDIR.get().resolve("cstc.json");
@@ -44,6 +46,7 @@ public final class CSTCConfig {
             finalStopDistance = getDouble(o, "finalStopDistance", finalStopDistance);
             safetyFactor = getDouble(o, "safetyFactor", safetyFactor);
             stationWarningDistance = getDouble(o, "stationWarningDistance", stationWarningDistance);
+            passingSidingEnabled = getBool(o, "passingSidingEnabled", passingSidingEnabled);
             debugLogging = getBool(o, "debugLogging", debugLogging);
         } catch (Exception e) {
             CSTCMod.LOGGER.error("[CTCS] Failed to load config", e);
@@ -61,6 +64,7 @@ public final class CSTCConfig {
             o.addProperty("finalStopDistance", finalStopDistance);
             o.addProperty("safetyFactor", safetyFactor);
             o.addProperty("stationWarningDistance", stationWarningDistance);
+            o.addProperty("passingSidingEnabled", passingSidingEnabled);
             o.addProperty("debugLogging", debugLogging);
             Files.createDirectories(FILE.getParent());
             Files.writeString(FILE, o.toString(), StandardCharsets.UTF_8);

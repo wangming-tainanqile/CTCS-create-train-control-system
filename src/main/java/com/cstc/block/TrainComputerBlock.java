@@ -81,7 +81,8 @@ public class TrainComputerBlock extends HorizontalDirectionalBlock {
             PacketDistributor.sendToPlayer(serverPlayer,
                     new ClientboundOpenTrainComputerPacket(trainId, name,
                             profile.acceleration, profile.maxSpeedKmh, profile.startSound.ordinal(),
-                            profile.runSound.ordinal(), profile.customSoundId, atpInstalled));
+                            profile.runSound.ordinal(), profile.customSoundId, atpInstalled,
+                            profile.priority));
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }

@@ -19,7 +19,8 @@ import java.util.UUID;
 
 /** Sent by the Train Computer screen when the player presses Apply. */
 public record ServerboundProfilePacket(UUID trainId, float acceleration, float maxSpeedKmh,
-                                       int startSound, int runSound, String customSoundId)
+                                       int startSound, int runSound, String customSoundId,
+                                       int priority)
         implements CustomPacketPayload {
 
     public static final Type<ServerboundProfilePacket> TYPE =
@@ -34,9 +35,10 @@ public record ServerboundProfilePacket(UUID trainId, float acceleration, float m
                         buf.writeVarInt(packet.startSound());
                         buf.writeVarInt(packet.runSound());
                         buf.writeUtf(packet.customSoundId() == null ? "" : packet.customSoundId());
+                        buf.writeVarInt(packet.priority());
                     },
                     buf -> new ServerboundProfilePacket(buf.readUUID(), buf.readFloat(), buf.readFloat(),
-                            buf.readVarInt(), buf.readVarInt(), buf.readUtf()));
+                            buf.readVarInt(), buf.readVarInt(), buf.readUtf(), buf.readVarInt()));
 
     @Override
     public Type<? extends CustomPacketPayload> type() {
@@ -65,12 +67,13 @@ public record ServerboundProfilePacket(UUID trainId, float acceleration, float m
                 acceleration, maxSpeed,
                 TrainProfile.StartSound.fromId(packet.startSound),
                 TrainProfile.TrainSound.fromId(packet.runSound),
-                packet.customSoundId);
+                packet.customSoundId, TrainProfile.clampPriority(packet.priority()));
         TrainProfileStore.set(packet.trainId, profile);
 
         String message = atpInstalled
-                ? String.format("§a[CTCS] 参数已更新: 加速度 %.1f m/s², 最高速度 %.0f km/h, 起步音 %s, 运行音 %s",
-                        profile.acceleration, profile.maxSpeedKmh, profile.startSound, profile.runSound)
+                ? String.format("§a[CTCS] 参数已更新: 加速度 %.1f m/s², 最高速度 %.0f km/h, 优先级 %d, 起步音 %s, 运行音 %s",
+                        profile.acceleration, profile.maxSpeedKmh, profile.priority,
+                        profile.startSound, profile.runSound)
                 : "§e[CTCS] 已更新声音设置；未检测到 ATP 模块，加速度/最高速度未修改。";
         player.sendSystemMessage(Component.literal(message));
     }

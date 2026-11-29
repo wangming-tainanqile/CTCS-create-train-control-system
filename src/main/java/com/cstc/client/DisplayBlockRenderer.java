@@ -131,8 +131,13 @@ public class DisplayBlockRenderer implements BlockEntityRenderer<DisplayBlockEnt
     private static String atpShort(DisplayBlockEntity be) {
         if (!be.atpInstalled)
             return "OFF";
+        // Braking is safety-critical: never hide it behind a right-of-way tag.
         if (be.atpZone >= 2)
             return "BRK";
+        if (be.yielding)
+            return "YLD";
+        if (be.passingAside)
+            return "SIDE";
         if (be.atpZone == 1)
             return "SLOW";
         return "OK";
@@ -143,6 +148,10 @@ public class DisplayBlockRenderer implements BlockEntityRenderer<DisplayBlockEnt
             return MUTED;
         if (be.atpZone >= 2)
             return blink(millis, RED, AMBER);
+        if (be.yielding)
+            return blink(millis, AMBER, MUTED);
+        if (be.passingAside)
+            return blink(millis, AMBER, CYAN);
         if (be.atpZone == 1)
             return AMBER;
         return GREEN;

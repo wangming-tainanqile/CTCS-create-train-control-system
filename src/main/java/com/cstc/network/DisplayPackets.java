@@ -3,6 +3,7 @@ package com.cstc.network;
 import com.cstc.config.CSTCConfig;
 import com.cstc.train.AtpController;
 import com.cstc.train.AtpStatus;
+import com.cstc.train.PassingController;
 import com.cstc.train.TrainModules;
 import com.cstc.train.TrainProfile;
 import com.cstc.train.TrainProfileStore;
@@ -63,6 +64,9 @@ public final class DisplayPackets {
         return new ClientboundDisplayPacket(type, train.id, title,
                 speedKmh, name, train.throttle, configuredMax, limit,
                 atp.zone.ordinal(), (float) atp.distance, atpInstalled,
-                stationName, stationDistance, alert);
+                stationName, stationDistance, alert,
+                profile == null ? TrainProfile.DEFAULT_PRIORITY : profile.priority,
+                AtpController.isYielding(train.id, level.getGameTime()),
+                PassingController.shouldPullAside(train.id));
     }
 }

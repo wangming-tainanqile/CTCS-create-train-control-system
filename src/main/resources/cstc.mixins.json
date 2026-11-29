@@ -10,7 +10,8 @@
     "CarriageControlMixin"
   ],
   "client": [
-    "client.CarriageSoundsMixin"
+    "client.CarriageSoundsMixin",
+    "client.EntityRenderDispatcherMixin"
   ],
   "server": [],
   "injectors": {

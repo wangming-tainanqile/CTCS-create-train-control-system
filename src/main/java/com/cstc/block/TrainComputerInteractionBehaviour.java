@@ -42,7 +42,7 @@ public class TrainComputerInteractionBehaviour extends MovingInteractionBehaviou
                 new ClientboundOpenTrainComputerPacket(train.id, name,
                         profile.acceleration, profile.maxSpeedKmh,
                         profile.startSound.ordinal(), profile.runSound.ordinal(),
-                        profile.customSoundId, atpInstalled));
+                        profile.customSoundId, atpInstalled, profile.priority));
         return true;
     }
 }

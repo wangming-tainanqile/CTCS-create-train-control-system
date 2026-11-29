@@ -10,6 +10,7 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.TrackEdge;
 import com.simibubi.create.content.trains.graph.TrackGraph;
+import com.simibubi.create.content.trains.graph.TrackNode;
 import com.simibubi.create.content.trains.station.GlobalStation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -30,17 +31,62 @@ import java.util.UUID;
  * (https://github.com/wess09/Create_ATP): scan the track graph ahead of the
  * leading point, find the nearest occupied edge, and clamp speed with the
  * braking curve v = sqrt(2 * a * d * safety).
+ *
+ * Right-of-way: when two ATP trains see each other, the one with the lower
+ * configured priority gives way. Once it has actually stopped it publishes a
+ * YIELD marker; the higher-priority train ignores a yielding opponent so the
+ * classic "both trains stop and nobody moves" deadlock cannot happen.
+ * Equal priorities are settled by UUID so exactly one train always yields.
  */
 public final class AtpController {
 
     private static final Map<UUID, Long> LAST_STATUS_SEND = new HashMap<>();
     /** Latest server-side ATP status per train, used by display snapshots. */
     private static final Map<UUID, AtpStatus> LATEST_STATUS = new HashMap<>();
+    /** yielder train -> (train it is giving way to, game time of last confirmation). */
+    private static final Map<UUID, YieldInfo> YIELDING = new HashMap<>();
     private static long tickCounter = 0;
+
+    /** How many ticks a yield marker stays valid without being refreshed. */
+    private static final long YIELD_TTL = 20L;
+
+    private record YieldInfo(UUID target, long gameTime) {
+    }
+
+    private record TrackObstacle(TravellingPoint point, Train owner) {
+    }
+
+    /** distance is Double.MAX_VALUE when clear; other is null for end-of-line. */
+    private record ScanResult(double distance, Train other) {
+    }
+
+    private static final ScanResult CLEAR_SCAN = new ScanResult(Double.MAX_VALUE, null);
 
     /** Returns the latest known ATP status for a train, or CLEAR if never scanned. */
     public static AtpStatus latest(UUID trainId) {
         return LATEST_STATUS.getOrDefault(trainId, AtpStatus.CLEAR);
+    }
+
+    /** True when {@code yielder} has stopped and is giving way to {@code target}. */
+    public static boolean isYieldingTo(UUID yielder, UUID target, long gameTime) {
+        YieldInfo info = YIELDING.get(yielder);
+        if (info == null || !target.equals(info.target()) || gameTime - info.gameTime() > YIELD_TTL)
+            return false;
+        // Only a stationary train counts as "out of the way". If the driver
+        // applies power again the right-of-way reverts to plain mutual braking.
+        Train train = Create.RAILWAYS == null || Create.RAILWAYS.trains == null
+                ? null : Create.RAILWAYS.trains.get(yielder);
+        return train != null && Math.abs(train.speed) < 0.02;
+    }
+
+    /** True when this train is currently marked as yielding (for the HUD). */
+    public static boolean isYielding(UUID trainId, long gameTime) {
+        YieldInfo info = YIELDING.get(trainId);
+        return info != null && gameTime - info.gameTime() <= YIELD_TTL;
+    }
+
+    private static void expireYields(long gameTime) {
+        YIELDING.entrySet().removeIf(e -> gameTime - e.getValue().gameTime() > YIELD_TTL * 2);
     }
 
     private AtpController() {
@@ -50,25 +96,26 @@ public final class AtpController {
         if (level == null || level.isClientSide || train == null || train.graph == null)
             return;
         tickCounter++;
+        long gameTime = level.getGameTime();
+        expireYields(gameTime);
+        PassingController.prune();
 
         boolean atpInstalled = TrainModules.hasAtp(train, level);
         if (!CSTCConfig.atpEnabled || !atpInstalled) {
-            publish(level, train, AtpStatus.CLEAR);
+            YIELDING.remove(train.id);
+            publish(level, train, AtpStatus.CLEAR, false, false);
             return;
         }
 
-        TrackGraph graph = train.graph;
         TravellingPoint leadingPoint = leadingPoint(train, backwards);
         if (leadingPoint == null || leadingPoint.edge == null)
             return;
 
         double currentSpeed = Math.abs(train.speed);
-        if (currentSpeed < 0.001 && Math.abs(train.targetSpeed) < 0.001) {
-            publish(level, train, AtpStatus.CLEAR);
-            return;
-        }
+        boolean stationary = currentSpeed < 0.001 && Math.abs(train.targetSpeed) < 0.001;
 
         TrainProfile profile = TrainProfileStore.get(train.id);
+        int priority = priorityOf(profile);
         double acceleration = profile != null
                 ? profile.internalAcceleration()
                 : train.acceleration();
@@ -79,19 +126,82 @@ public final class AtpController {
                 Math.max(brakingDist * 2, CSTCConfig.slowdownDistance * 1.2),
                 CSTCConfig.maxScanDistance);
 
-        Map<TrackEdge, List<TravellingPoint>> occupancy = buildOccupancy(graph, train);
-        double closest = scanAhead(graph, train, leadingPoint, occupancy, scanDist);
+        Map<TrackEdge, List<TrackObstacle>> occupancy = buildOccupancy(train.graph, train);
+        ScanResult scan = scanAhead(train.graph, train, leadingPoint, occupancy, scanDist, null);
+
+        boolean yielding = false;
+        Train other = scan.other();
+        double closest = scan.distance();
+
+        // A higher-priority train may need to look past several yielding
+        // opponents before it sees a real obstacle (another train or line end).
+        // Re-scanning instead of simply declaring CLEAR keeps the end-of-line
+        // protection intact while letting the right-of-way train proceed.
+        for (int pass = 0; pass < 4 && other != null; pass++) {
+            int otherPriority = priorityOf(TrainProfileStore.get(other.id));
+            int cmp = Integer.compare(priority, otherPriority);
+            // Deterministic tie-break: the lexicographically smaller UUID yields.
+            if (cmp == 0 && train.id != null && other.id != null)
+                cmp = train.id.compareTo(other.id);
+            if (cmp < 0) {
+                YIELDING.put(train.id, new YieldInfo(other.id, gameTime));
+                yielding = true;
+                break;
+            }
+            // 本车优先级高：前方慢车让路。
+            // 首选让它右转进最近的侧线（PassingController 负责刷新请求，
+            // NavigationMixin 在岔道处执行 steer RIGHT）；旧的停车让行仍作为兜底。
+            if (train.id != null && other.id != null) {
+                PassingController.requestAside(other.id, train.id);
+            }
+            if (train.id != null && other.id != null && isYieldingTo(other.id, train.id, gameTime)) {
+                scan = scanAhead(train.graph, train, leadingPoint, occupancy, scanDist, other.id);
+                other = scan.other();
+                closest = scan.distance();
+                continue;
+            }
+            break;
+        }
+        if (other == null && !yielding)
+            YIELDING.remove(train.id);
+
+        boolean aside = PassingController.shouldPullAside(train.id);
+
+        // A terminus is frequently also the scheduled station. Hard-stopping
+        // 5 blocks short of the buffer would leave the train before the
+        // platform and the timetable would never complete, so let Create's own
+        // navigation stop there when a destination is right at the line end.
+        GlobalStation destination = train.navigation == null ? null : train.navigation.destination;
+        double destinationDistance = destination == null ? -1
+                : Math.max(0, train.navigation.distanceToDestination);
+        if (other == null && destinationDistance >= 0 && destinationDistance <= closest + 12.0) {
+            publish(level, train, AtpStatus.CLEAR, yielding, aside);
+            return;
+        }
+        boolean lineEnd = other == null;
 
         if (closest >= scanDist || closest == Double.MAX_VALUE) {
-            publish(level, train, AtpStatus.CLEAR);
+            publish(level, train, AtpStatus.CLEAR, yielding, aside);
+            return;
+        }
+
+        if (stationary && !yielding) {
+            publish(level, train, AtpStatus.CLEAR, false, aside);
             return;
         }
 
         if (closest <= CSTCConfig.finalStopDistance) {
-            train.speed = 0;
-            train.targetSpeed = 0;
+            // A train pulling into a siding must not be force-stopped by ATP on
+            // the through track; it needs to keep rolling into the right branch.
+            // Line-end protection brakes, but never teleports the train to a
+            // standstill - the driver / Create navigation still needs to creep
+            // the last few blocks into the platform.
+            if (!aside && !lineEnd) {
+                train.speed = 0;
+                train.targetSpeed = 0;
+            }
             publish(level, train,
-                    new AtpStatus(AtpStatus.Zone.STOP, closest, 0, maxSpeedKmh(train)));
+                    new AtpStatus(AtpStatus.Zone.STOP, closest, 0, maxSpeedKmh(train)), yielding, aside);
             return;
         }
 
@@ -103,18 +213,22 @@ public final class AtpController {
                 ? AtpStatus.Zone.EMERGENCY
                 : AtpStatus.Zone.SLOWDOWN;
 
-        if (currentSpeed > maxSafeSpeed) {
+        if (currentSpeed > maxSafeSpeed && !aside) {
             train.speed = sign * maxSafeSpeed;
             train.targetSpeed = sign * maxSafeSpeed;
             if (CSTCConfig.debugLogging && tickCounter % 20 == 0) {
-                CSTCMod.LOGGER.info("[ATP] train={} distance={}m safeSpeed={} km/h",
+                CSTCMod.LOGGER.info("[ATP] train={} distance={}m safeSpeed={} km/h yielding={}",
                         train.id, String.format("%.2f", closest),
-                        String.format("%.1f", maxSafeSpeed * 72));
+                        String.format("%.1f", maxSafeSpeed * 72), yielding);
             }
         }
 
         publish(level, train,
-                new AtpStatus(zone, closest, (float) (maxSafeSpeed * 72), maxSpeedKmh(train)));
+                new AtpStatus(zone, closest, (float) (maxSafeSpeed * 72), maxSpeedKmh(train)), yielding, aside);
+    }
+
+    private static int priorityOf(TrainProfile profile) {
+        return profile == null ? TrainProfile.DEFAULT_PRIORITY : profile.priority;
     }
 
     private static float maxSpeedKmh(Train train) {
@@ -132,30 +246,32 @@ public final class AtpController {
         return train.carriages.get(train.carriages.size() - 1).getTrailingPoint();
     }
 
-    private static Map<TrackEdge, List<TravellingPoint>> buildOccupancy(TrackGraph graph, Train self) {
-        Map<TrackEdge, List<TravellingPoint>> occupancy = new HashMap<>();
+    private static Map<TrackEdge, List<TrackObstacle>> buildOccupancy(TrackGraph graph, Train self) {
+        Map<TrackEdge, List<TrackObstacle>> occupancy = new HashMap<>();
         if (Create.RAILWAYS == null || Create.RAILWAYS.trains == null)
             return occupancy;
         for (Train other : Create.RAILWAYS.trains.values()) {
             if (other == self || other.graph != graph || other.derailed || other.carriages == null)
                 continue;
             for (Carriage carriage : other.carriages) {
-                addPoint(occupancy, carriage.getLeadingPoint());
-                addPoint(occupancy, carriage.getTrailingPoint());
+                addPoint(occupancy, carriage.getLeadingPoint(), other);
+                addPoint(occupancy, carriage.getTrailingPoint(), other);
             }
         }
         return occupancy;
     }
 
-    private static void addPoint(Map<TrackEdge, List<TravellingPoint>> map, TravellingPoint point) {
+    private static void addPoint(Map<TrackEdge, List<TrackObstacle>> map, TravellingPoint point, Train owner) {
         if (point == null || point.edge == null)
             return;
-        map.computeIfAbsent(point.edge, key -> new ArrayList<>()).add(point);
+        map.computeIfAbsent(point.edge, key -> new ArrayList<>())
+                .add(new TrackObstacle(point, owner));
     }
 
     /** Walk the track graph edge by edge instead of stepping every block. */
-    private static double scanAhead(TrackGraph graph, Train train, TravellingPoint leading,
-                                    Map<TrackEdge, List<TravellingPoint>> occupancy, double scanDist) {
+    private static ScanResult scanAhead(TrackGraph graph, Train train, TravellingPoint leading,
+                                        Map<TrackEdge, List<TrackObstacle>> occupancy, double scanDist,
+                                        UUID ignoreTrainId) {
         TravellingPoint scout = new TravellingPoint();
         scout.node1 = leading.node1;
         scout.node2 = leading.node2;
@@ -163,7 +279,11 @@ public final class AtpController {
         scout.position = leading.position;
 
         double closest = Double.MAX_VALUE;
+        Train closestOwner = null;
         double travelled = 0;
+        TravellingPoint.ITrackSelector selector = train.navigation != null
+                ? train.navigation.controlSignalScout()
+                : (g, pairs) -> pairs.getSecond().get(0);
 
         for (int i = 0; i < 64 && travelled <= scanDist; i++) {
             TrackEdge currentEdge = scout.edge;
@@ -175,7 +295,7 @@ public final class AtpController {
             var n2 = scout.node2;
             var e0 = scout.edge;
 
-            scout.travel(graph, 0.1, train.navigation.controlSignalScout(),
+            scout.travel(graph, 0.1, selector,
                     scout.ignoreEdgePoints(), scout.ignoreTurns());
             boolean towardsNode2 = (scout.edge == e0 && scout.position > p0) || (scout.edge != e0 && n2 != n1);
 
@@ -184,36 +304,68 @@ public final class AtpController {
             scout.node2 = n2;
             scout.edge = e0;
 
-            List<TravellingPoint> obstacles = occupancy.get(currentEdge);
+            double length = currentEdge.getLength();
+            double toEnd = towardsNode2 ? (length - scout.position) : scout.position;
+
+            List<TrackObstacle> obstacles = occupancy.get(currentEdge);
             if (obstacles != null) {
-                for (TravellingPoint obstacle : obstacles) {
+                for (TrackObstacle obstacle : obstacles) {
+                    if (ignoreTrainId != null && ignoreTrainId.equals(obstacle.owner().id))
+                        continue;
+                    TravellingPoint point = obstacle.point();
                     double d = -1;
                     if (towardsNode2) {
-                        if (obstacle.position > scout.position + 0.1)
-                            d = obstacle.position - scout.position;
+                        if (point.position > scout.position + 0.1)
+                            d = point.position - scout.position;
                     } else {
-                        if (obstacle.position < scout.position - 0.1)
-                            d = scout.position - obstacle.position;
+                        if (point.position < scout.position - 0.1)
+                            d = scout.position - point.position;
                     }
-                    if (d > 0)
-                        closest = Math.min(closest, travelled + d);
+                    if (d > 0 && travelled + d < closest) {
+                        closest = travelled + d;
+                        closestOwner = obstacle.owner();
+                    }
                 }
             }
             if (closest < Double.MAX_VALUE)
                 break;
 
-            double length = currentEdge.getLength();
-            double toEnd = towardsNode2 ? (length - scout.position) : scout.position;
-            double moved = scout.travel(graph, toEnd + 0.1, train.navigation.controlSignalScout(),
+            // End of line is a hard obstacle as well. If the node ahead has no
+            // further travelable edge, the train must brake for it just like a
+            // train ahead. Without this, ATP only ever reacts to other trains.
+            TrackNode aheadNode = towardsNode2 ? n2 : n1;
+            if (!hasContinuation(graph, currentEdge, aheadNode)) {
+                return new ScanResult(travelled + Math.max(0, toEnd), null);
+            }
+
+            double moved = scout.travel(graph, toEnd + 0.1, selector,
                     scout.ignoreEdgePoints(), scout.ignoreTurns());
             if (Math.abs(moved) < 0.001)
                 break;
             travelled += Math.abs(moved);
         }
-        return closest;
+        return closest < Double.MAX_VALUE ? new ScanResult(closest, closestOwner) : CLEAR_SCAN;
     }
 
-    private static void publish(Level level, Train train, AtpStatus status) {
+    /** True when a node offers at least one further edge the train can travel onto. */
+    private static boolean hasContinuation(TrackGraph graph, TrackEdge cameFrom, TrackNode node) {
+        if (node == null)
+            return false;
+        Map<TrackNode, TrackEdge> connections = graph.getConnectionsFrom(node);
+        if (connections == null || connections.isEmpty())
+            return false;
+        for (Map.Entry<TrackNode, TrackEdge> entry : connections.entrySet()) {
+            TrackEdge next = entry.getValue();
+            if (next == cameFrom)
+                continue;
+            if (cameFrom.canTravelTo(next))
+                return true;
+        }
+        return false;
+    }
+
+    private static void publish(Level level, Train train, AtpStatus status,
+                                boolean yielding, boolean passingAside) {
         if (!(level instanceof ServerLevel serverLevel))
             return;
         LATEST_STATUS.put(train.id, status);
@@ -246,12 +398,17 @@ public final class AtpController {
                 stationName = current.name;
         }
         boolean alert = stationDistance >= 0 && stationDistance <= CSTCConfig.stationWarningDistance;
+        // Computed server-side: the client Train mirror has no TrackGraph, so
+        // asking it for track distances always returns -1 ("JCT --").
+        float junctionDistance = TrackPathInfo.distanceToNextJunction(train);
         ClientboundTrainExtrasPacket extras = new ClientboundTrainExtrasPacket(
                 train.id,
                 TrainModules.hasAtp(train, level),
                 profile == null ? 0 : profile.runSound.ordinal(),
+                profile == null ? 0 : profile.startSound.ordinal(),
                 profile == null ? "" : profile.customSoundId,
-                stationName, stationDistance, alert);
+                stationName, stationDistance, alert, junctionDistance,
+                priorityOf(profile), yielding, passingAside);
 
         for (ServerPlayer player : serverLevel.players()) {
             if (player.distanceToSqr(pos) < 96.0 * 96.0) {

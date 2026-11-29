@@ -108,6 +108,17 @@ public class CSTCMod {
     public static final DeferredHolder<SoundEvent, SoundEvent> ELECTRIC_LOOP = registerSound("electric_loop");
     public static final DeferredHolder<SoundEvent, SoundEvent> STEAM_LOOP = registerSound("steam_loop");
     public static final DeferredHolder<SoundEvent, SoundEvent> STATION_ALERT = registerSound("station_alert");
+    // VVVF / motor layers ported from CreateTrainControl (MIT, see licenses/).
+    public static final DeferredHolder<SoundEvent, SoundEvent> MOTOR_1 = registerSound("motor_1");
+    public static final DeferredHolder<SoundEvent, SoundEvent> MOTOR_2 = registerSound("motor_2");
+    public static final DeferredHolder<SoundEvent, SoundEvent> VVVF_1 = registerSound("vvvf_1");
+    public static final DeferredHolder<SoundEvent, SoundEvent> VVVF_2 = registerSound("vvvf_2");
+    public static final DeferredHolder<SoundEvent, SoundEvent> VVVF_3 = registerSound("vvvf_3");
+    public static final DeferredHolder<SoundEvent, SoundEvent> VVVF_4 = registerSound("vvvf_4");
+    public static final DeferredHolder<SoundEvent, SoundEvent> VVVF_5 = registerSound("vvvf_5");
+    public static final DeferredHolder<SoundEvent, SoundEvent> VVVF_6 = registerSound("vvvf_6");
+    public static final DeferredHolder<SoundEvent, SoundEvent> VVVF_7 = registerSound("vvvf_7");
+    public static final DeferredHolder<SoundEvent, SoundEvent> VVVF_8 = registerSound("vvvf_8");
 
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> CSTC_TAB =
             CREATIVE_TABS.register("main", () -> CreativeModeTab.builder(CreativeModeTab.Row.BOTTOM, 1)

@@ -55,8 +55,9 @@
 | 加速度 | m/s² | 1.0 – 5.0 比较合理，Create 默认约 3.0 |
 | 最高速度 | km/h | 换算为 `kmh / 72` blocks/tick 后写入 |
 | 起步声音 | — | 无 / 内燃机 / 电机 |
-| 运行声音 | — | 游戏原声 / 电机 / 内燃机 / 蒸汽机 / 自定义 |
+| 运行声音 | — | 游戏原声 / 电机 / 内燃机 / 蒸汽机 / 自定义；选“电机”或起步音选“电机”会启用分层 VVVF 音效 |
 | 自定义音效 ID | — | 选中“自定义”时生效，填命名空间 ID，如 `mymod:train_loop` |
+| 优先级 | 0–9 | 默认 5；**数字越小越优先**，两车相遇时低优先级的一方让行 |
 
 参数存在 `config/cstc_train_profiles.json`，按列车 UUID 索引，退出重进、重启服务器都保留。
 
@@ -65,7 +66,9 @@
 - **门禁**：只有这列车在组装时真的带了 `cstc:atp_module`，列车电脑里的加速度/限速才会解锁，ATP 才会工作；
 - **前车检测**：沿轨道图向前扫描，取最近的前车与本车距离；
 - **制动曲线**：安全速度按 `v = sqrt(2 · a · d · k)` 计算（`k` 为安全系数，默认 0.85），据此给出目标速度；
-- **状态机**：`OK` → `SLOW`（进入减速区）→ `BRK`（紧急制动区），屏幕同步变色，接近车站时播放提示音；
+- **线路尽头**：轨道图前方无可行线路时也会按制动曲线减速（HUD 显示“线路尽头”）；如果尽头就是目的地车站，则交给 Create 自己的进站停车逻辑，不会在站台前 5 格突然刹停；
+- **状态机**：`OK` → `SLOW`（进入减速区）→ `BRK`（紧急制动区），屏幕同步变色，接近车站时播放提示音；制动状态永远优先于 `YLD`/`SIDE` 显示；
+- **右侧会让**：两列 ATP 车相遇时，优先级低的一方让行；优先方会请求对方在下一个岔口**右转进侧线**（`SIDE`），不是倒车。优先级相同则按列车 UUID 决出唯一让行方，避免“两车互等”死锁；
 - **不夺权**：ATP 只做减速与提示，不会强行改变你的目的地或替你停车；超速兜底由列车电脑设定的限速负责。
 
 ### 4. 列车连接器
@@ -81,7 +84,13 @@
 ### 5. ICE3 风格速度表（HUD，默认关闭）
 
 `client/DashboardOverlay` 提供的圆形速度表 + 限速环，只在**真正坐在驾驶位**时绘制（通过 Create 的 `ControlsHandler` 判定），乘客看不到。
-因为多数人更喜欢屏幕方块，**默认关闭**；想要就改 `config/cstc.json` 里的 `hudEnabled`。
+HUD 上会显示该车的 `P0–P9` 优先级与让行状态。因为多数人更喜欢屏幕方块，**默认关闭**；想要就改 `config/cstc.json` 里的 `hudEnabled`。
+
+### 6. VVVF / 牵引电机音效
+
+运行声音选「电机」（或起步音选「电机」）时，启用 8 段 VVVF 逆变音 + 2 段电机音，按速度分层切换并变频。音效来自
+[CreateTrainControl](https://github.com/AndreaFrederica/CreateTrainControl)（MIT，许可见 `licenses/`），播放与清理逻辑为本项目改写。
+**只有你正坐着的那一节车厢**会播放这些音轨，下车或换车厢会立即停止，不会整列车叠加、也不会在重进世界后残留。
 
 ---
 
@@ -96,7 +105,7 @@
 | Create | 6.0.10 及以上（`6.0.10-281` 测试通过） |
 | Java | 21 |
 
-> Create 版本必须匹配：本项目有 4 个 Mixin 注入 Create 的内部方法，版本不符会在启动时直接崩溃并提示注入失败。
+> Create 版本必须匹配：本项目有 5 个 Mixin 注入 Create / 原版渲染的内部方法，版本不符会在启动时直接崩溃并提示注入失败。
 
 ### 步骤
 
@@ -147,6 +156,7 @@
 | `finalStopDistance` | `5.0` | 认为“已到站”的距离 |
 | `safetyFactor` | `0.85` | 制动曲线安全系数，越小越保守 |
 | `stationWarningDistance` | `30.0` | 到站提示音触发距离 |
+| `passingSidingEnabled` | `true` | 是否启用低优先级列车右转进侧线的会让逻辑 |
 | `debugLogging` | `false` | 输出 `[CTCS]` 调试日志 |
 
 其他数据文件：`config/cstc_train_profiles.json`（逐车参数）、`config/cstc_atp_links.json`（连接器绑定）。
@@ -210,8 +220,9 @@ src/main/java/com/cstc/
 - **[Create Realism](https://github.com/stacode123/CreateRealism)**（MIT）— 制动曲线 `v = sqrt(2·a·d·k)` 与安全系数分级的设计思路；
 - **[Create: Dynamic Blocking / Create_ATP](https://github.com/wess09/Create_ATP)** — 沿轨道图扫描前车、动态闭塞的思路；
 - **[Create: Individual Train Speeds](https://modrinth.com/mod/create-individual-train-speeds)** — 逐车速度上限的产品思路参考。
+- **[CreateTrainControl](https://github.com/AndreaFrederica/CreateTrainControl)**（MIT）— 8+2 段 VVVF/电机音效与速度分层思路；许可原文在 `licenses/`，上游致谢「和光 Channel」，第三方 Wenting Zhang 音效许可同样保留。
 
-Create Realism 的 MIT 许可原文按许可要求保留在 `NOTICE.md` 中。
+Create Realism 与 CreateTrainControl 的 MIT 许可原文按许可要求分别保留在 `NOTICE.md` 与 `licenses/` 中。
 
 ---
 

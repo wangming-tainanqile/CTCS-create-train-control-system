@@ -1,8 +1,8 @@
 {
   "variants": {
-    "facing=east": { "model": "cstc:block/station_display", "y": 90 },
-    "facing=south": { "model": "cstc:block/station_display", "y": 180 },
-    "facing=west": { "model": "cstc:block/station_display", "y": 270 },
-    "facing=north": { "model": "cstc:block/station_display" }
+    "facing=east": { "model": "cstc:block/station_display", "y": 270 },
+    "facing=south": { "model": "cstc:block/station_display", "y": 0 },
+    "facing=west": { "model": "cstc:block/station_display", "y": 90 },
+    "facing=north": { "model": "cstc:block/station_display", "y": 180 }
   }
 }

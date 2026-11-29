@@ -9,10 +9,12 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 import java.util.UUID;
 
-/** Synchronises sound mode, ATP module state and next-station info to the client. */
+/** Synchronises sound mode, ATP module state, next-station info and JCT distance to the client. */
 public record ClientboundTrainExtrasPacket(UUID trainId, boolean atpInstalled,
-                                           int runSound, String customSoundId,
-                                           String stationName, float stationDistance, boolean stationAlert)
+                                           int runSound, int startSound, String customSoundId,
+                                           String stationName, float stationDistance, boolean stationAlert,
+                                           float junctionDistance, int priority, boolean yielding,
+                                           boolean passingAside)
         implements CustomPacketPayload {
 
     public static final Type<ClientboundTrainExtrasPacket> TYPE =
@@ -24,14 +26,20 @@ public record ClientboundTrainExtrasPacket(UUID trainId, boolean atpInstalled,
                         buf.writeUUID(packet.trainId());
                         buf.writeBoolean(packet.atpInstalled());
                         buf.writeVarInt(packet.runSound());
+                        buf.writeVarInt(packet.startSound());
                         buf.writeUtf(packet.customSoundId() == null ? "" : packet.customSoundId());
                         buf.writeUtf(packet.stationName() == null ? "" : packet.stationName());
                         buf.writeFloat(packet.stationDistance());
                         buf.writeBoolean(packet.stationAlert());
+                        buf.writeFloat(packet.junctionDistance());
+                        buf.writeVarInt(packet.priority());
+                        buf.writeBoolean(packet.yielding());
+                        buf.writeBoolean(packet.passingAside());
                     },
                     buf -> new ClientboundTrainExtrasPacket(
-                            buf.readUUID(), buf.readBoolean(), buf.readVarInt(), buf.readUtf(),
-                            buf.readUtf(), buf.readFloat(), buf.readBoolean()));
+                            buf.readUUID(), buf.readBoolean(), buf.readVarInt(), buf.readVarInt(), buf.readUtf(),
+                            buf.readUtf(), buf.readFloat(), buf.readBoolean(), buf.readFloat(),
+                            buf.readVarInt(), buf.readBoolean(), buf.readBoolean()));
 
     @Override
     public Type<? extends CustomPacketPayload> type() {

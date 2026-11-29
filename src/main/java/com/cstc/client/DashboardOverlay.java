@@ -110,29 +110,66 @@ public final class DashboardOverlay {
         graphics.drawString(font, "km/h", x + 152, y + 70, MUTED, false);
         graphics.drawString(font, "LIMIT " + String.format("%.0f", configuredMax)
                 + " km/h", x + 152, y + 88, CYAN, false);
+        if (extras.atpInstalled()) {
+            String rightOfWay;
+            int rightOfWayColor;
+            if (extras.passingAside()) {
+                rightOfWay = String.format("P%d 右转侧线", extras.priority());
+                rightOfWayColor = AMBER;
+            } else if (extras.yielding()) {
+                rightOfWay = String.format("P%d 让行中", extras.priority());
+                rightOfWayColor = AMBER;
+            } else {
+                rightOfWay = String.format("P%d 优先级", extras.priority());
+                rightOfWayColor = MUTED;
+            }
+            graphics.drawString(font, rightOfWay, x + 152, y + 106, rightOfWayColor, false);
+        }
 
+        // When the limiting obstacle is the end of the line rather than a train,
+        // say so explicitly — the JCT distance is server-computed and matches
+        // status.distance in that case.
+        boolean lineEnd = extras.junctionDistance() >= 0
+                && Math.abs(extras.junctionDistance() - status.distance) < 3;
         String atpText;
         int atpColor;
         if (!extras.atpInstalled()) {
             atpText = "ATP 未安装模块";
             atpColor = MUTED;
-        } else switch (status.zone) {
-            case SLOWDOWN -> {
-                atpText = String.format("ATP 减速  %.0fm / %.0f km/h", status.distance, status.limitKmh);
-                atpColor = AMBER;
+        } else if (status.zone == AtpStatus.Zone.SLOWDOWN
+                || status.zone == AtpStatus.Zone.EMERGENCY
+                || status.zone == AtpStatus.Zone.STOP) {
+            // Braking always wins over the right-of-way tag: hiding a brake
+            // warning behind "SIDE" / "YIELD" is a safety regression.
+            switch (status.zone) {
+                case SLOWDOWN -> {
+                    atpText = lineEnd
+                            ? String.format("ATP 线路尽头  %.0fm / %.0f km/h", status.distance, status.limitKmh)
+                            : String.format("ATP 减速  %.0fm / %.0f km/h", status.distance, status.limitKmh);
+                    atpColor = AMBER;
+                }
+                case EMERGENCY -> {
+                    atpText = lineEnd
+                            ? String.format("ATP 线路尽头紧急制动  %.0fm", status.distance)
+                            : String.format("ATP 紧急制动  %.0fm", status.distance);
+                    atpColor = RED;
+                }
+                default -> {
+                    atpText = "ATP 停车保护";
+                    atpColor = RED;
+                }
             }
-            case EMERGENCY -> {
-                atpText = String.format("ATP 紧急制动  %.0fm", status.distance);
-                atpColor = RED;
-            }
-            case STOP -> {
-                atpText = "ATP 停车保护";
-                atpColor = RED;
-            }
-            default -> {
-                atpText = "ATP 正常 / 前方空闲";
-                atpColor = GREEN;
-            }
+        } else if (extras.passingAside()) {
+            atpText = String.format("ATP 让行  右转侧线  前方 %.0fm",
+                    Math.min(status.distance, 999.0));
+            atpColor = AMBER;
+        } else if (extras.yielding()) {
+            atpText = String.format("ATP 让行中  前方 %.0fm",
+                    Math.min(status.distance, 999.0));
+            atpColor = AMBER;
+        } else {
+            atpText = "ATP 正常 / 前方空闲";
+            atpColor = GREEN;
         }
         graphics.drawString(font, atpText, x + 10, y + h - 16, atpColor, false);
         graphics.drawString(font, String.format("THR %.0f%%", train.throttle * 100), x + w - 56, y + h - 16, MUTED, false);

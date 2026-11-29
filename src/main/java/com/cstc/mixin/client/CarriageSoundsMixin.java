@@ -1,116 +1,120 @@
 package com.cstc.mixin.client;
 
 import com.cstc.CSTCMod;
+import com.cstc.client.VvvfPlayback;
 import com.cstc.train.TrainExtrasState;
-import com.simibubi.create.AllSoundEvents;
+import com.cstc.train.TrainProfile;
+import com.cstc.train.TrainProfileStore;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.CarriageSounds;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
-import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Applies the per-train running sound from the train computer.
- *
- * Only Create's main train rumble is replaced; the bogey and seated wheel loops
- * are left alone. The cached loop is recreated whenever the mode changes so
- * updates take effect immediately.
- *
- * Deliberately avoids ModifyVariable on CarriageSounds#playIfMissing: that
- * private overload resolves to zero injection points under Mixin 0.8.7 and
- * hard-crashes the client. The tick hook is the stable injection point.
+ * Hooks Create's CarriageSounds.tick() to drive our own speed-layered VVVF
+ * sound group. The playable classes live in {@code com.cstc.client}, NOT in
+ * this mixin package: Mixin forbids directly referencing classes inside a
+ * declared mixin package and throws IllegalClassLoadError otherwise.
  */
 @Mixin(value = CarriageSounds.class, remap = false)
 public abstract class CarriageSoundsMixin {
 
-    private static final String LOOP_CLASS =
-            "com.simibubi.create.content.trains.entity.CarriageSounds$LoopingSound";
+    private static final Map<Integer, VvvfPlayback> PLAYBACKS = new HashMap<>();
     private static final Map<Integer, String> LAST_SOUND_KEY = new HashMap<>();
+    /** Which carriage instance each playback belongs to; entity ids get reused. */
+    private static final Map<Integer, CarriageContraptionEntity> TRACKED_ENTITY = new HashMap<>();
 
     @Accessor("entity")
     abstract CarriageContraptionEntity cstc$entity();
 
     @Inject(method = "tick", at = @At("HEAD"))
-    private void cstc$applyRunningSound(CallbackInfo ci) {
+    private void cstc$updateRunningSound(CallbackInfo ci) {
         CarriageContraptionEntity entity = cstc$entity();
         if (entity == null || entity.trainId == null)
             return;
 
-        TrainExtrasState.Entry entry = TrainExtrasState.get(entity.trainId);
-        String key = entry.runSound() + ":" + entry.customSoundId();
-        int id = entity.getId();
-        if (key.equals(LAST_SOUND_KEY.get(id)))
+        // Only the carriage the player is actually sitting in should drive our
+        // own loops. Create keeps its wheel/bogey sounds for every carriage;
+        // playing 10 extra layers for a whole train (and leaving them running
+        // after a relog, because entity ids are reused) piled up into a wall of
+        // noise. Stopping here also cleans up stale instances from old worlds.
+        Minecraft mc = Minecraft.getInstance();
+        Entity vehicle = mc.player == null ? null : mc.player.getVehicle();
+        if (vehicle != entity || entity.isRemoved() || entity.level() != mc.level) {
+            cstc$stop(entity.getId());
             return;
-        LAST_SOUND_KEY.put(id, key);
-
-        Object oldLoop = readField(this, "minecartEsqueSound");
-        if (oldLoop != null) {
-            try {
-                Method stop = oldLoop.getClass().getDeclaredMethod("stopSound");
-                stop.setAccessible(true);
-                stop.invoke(oldLoop);
-            } catch (ReflectiveOperationException ignored) {
-                // A stale loop is preferable to a crash.
-            }
         }
 
-        try {
-            Class<?> loopClass = Class.forName(LOOP_CLASS);
-            Constructor<?> ctor = loopClass.getDeclaredConstructor(
-                    SoundEvent.class, SoundSource.class, boolean.class);
-            ctor.setAccessible(true);
-            Object loop = ctor.newInstance(desiredSound(entry), SoundSource.NEUTRAL, false);
-            Minecraft.getInstance().getSoundManager().play((SoundInstance) loop);
-            writeField(this, "minecartEsqueSound", loop);
-        } catch (ReflectiveOperationException ignored) {
-            // Reflection failed - keep Create's own loop rather than break the client.
+        // Single-player / LAN: read the LOCAL profile store directly so sound
+        // never depends on the server status packet. That packet is skipped
+        // whenever AtpController.publish() bails out (e.g. pos == null), which
+        // left the client with an all-zero entry and therefore no sound at all.
+        // Fall back to the synced mirror for dedicated-server clients.
+        TrainExtrasState.Entry entry = TrainExtrasState.get(entity.trainId);
+        TrainProfile local = TrainProfileStore.get(entity.trainId);
+        int runSound = local != null ? local.runSound.ordinal() : entry.runSound();
+        int startSound = local != null ? local.startSound.ordinal() : entry.startSound();
+        String customSoundId = local != null ? local.customSoundId : entry.customSoundId();
+
+        int id = entity.getId();
+        String key = runSound + ":" + startSound + ":" + customSoundId;
+
+        VvvfPlayback playback = PLAYBACKS.get(id);
+        boolean wantVvvf = runSound == 1 || startSound == 2; // ELECTRIC
+        boolean wantPlain = runSound == 2 || runSound == 3 || runSound == 4; // DIESEL/STEAM/CUSTOM
+        if (!wantVvvf && !wantPlain) {
+            cstc$stop(id);
+            return;
         }
+
+        if (playback != null
+                && (!key.equals(LAST_SOUND_KEY.get(id)) || TRACKED_ENTITY.get(id) != entity)) {
+            cstc$stop(id);
+            playback = null;
+        }
+        if (playback == null) {
+            playback = wantVvvf
+                    ? VvvfPlayback.vvvf(entity)
+                    : VvvfPlayback.single(desiredPlain(runSound, customSoundId), entity);
+            PLAYBACKS.put(id, playback);
+            LAST_SOUND_KEY.put(id, key);
+            TRACKED_ENTITY.put(id, entity);
+            CSTCMod.LOGGER.info("[CTCS] Started {}sound for train {} (run={}, start={})",
+                    wantVvvf ? "VVVF " : "", entity.trainId, runSound, startSound);
+        }
+
+        // Driven from CarriageSounds.tick() (once per frame per carriage).
+        playback.update();
     }
 
-    private static SoundEvent desiredSound(TrainExtrasState.Entry entry) {
-        return switch (entry.runSound()) {
-            case 1 -> CSTCMod.ELECTRIC_LOOP.get();
+    /** Stop and forget the loops owned by one entity id. */
+    private static void cstc$stop(int id) {
+        VvvfPlayback playback = PLAYBACKS.remove(id);
+        if (playback != null)
+            playback.stopPlayback();
+        LAST_SOUND_KEY.remove(id);
+        TRACKED_ENTITY.remove(id);
+    }
+
+    private static SoundEvent desiredPlain(int runSound, String customSoundId) {
+        return switch (runSound) {
             case 2 -> CSTCMod.DIESEL_LOOP.get();
             case 3 -> CSTCMod.STEAM_LOOP.get();
             case 4 -> {
-                ResourceLocation id = ResourceLocation.tryParse(entry.customSoundId());
-                yield id == null ? AllSoundEvents.TRAIN.getMainEvent()
-                        : SoundEvent.createVariableRangeEvent(id);
+                ResourceLocation res = ResourceLocation.tryParse(customSoundId);
+                yield res == null ? CSTCMod.ELECTRIC_LOOP.get() : SoundEvent.createVariableRangeEvent(res);
             }
-            default -> AllSoundEvents.TRAIN.getMainEvent();
+            default -> CSTCMod.ELECTRIC_LOOP.get();
         };
-    }
-
-    private static Object readField(Object target, String name) {
-        try {
-            Field field = target.getClass().getDeclaredField(name);
-            field.setAccessible(true);
-            return field.get(target);
-        } catch (ReflectiveOperationException e) {
-            return null;
-        }
-    }
-
-    private static void writeField(Object target, String name, Object value) {
-        try {
-            Field field = target.getClass().getDeclaredField(name);
-            field.setAccessible(true);
-            field.set(target, value);
-        } catch (ReflectiveOperationException ignored) {
-            // Best effort only.
-        }
     }
 }

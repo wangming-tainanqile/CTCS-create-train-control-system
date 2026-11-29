@@ -13,7 +13,7 @@ import java.util.UUID;
 public record ClientboundOpenTrainComputerPacket(UUID trainId, String trainName,
                                                  float acceleration, float maxSpeedKmh,
                                                  int startSound, int runSound, String customSoundId,
-                                                 boolean atpInstalled)
+                                                 boolean atpInstalled, int priority)
         implements CustomPacketPayload {
 
     public static final Type<ClientboundOpenTrainComputerPacket> TYPE =
@@ -31,10 +31,12 @@ public record ClientboundOpenTrainComputerPacket(UUID trainId, String trainName,
                         String custom = packet.customSoundId() == null ? "" : packet.customSoundId();
                         buf.writeUtf(custom);
                         buf.writeBoolean(packet.atpInstalled());
+                        buf.writeVarInt(packet.priority());
                     },
                     buf -> new ClientboundOpenTrainComputerPacket(
                             buf.readUUID(), buf.readUtf(), buf.readFloat(), buf.readFloat(),
-                            buf.readVarInt(), buf.readVarInt(), buf.readUtf(), buf.readBoolean()));
+                            buf.readVarInt(), buf.readVarInt(), buf.readUtf(), buf.readBoolean(),
+                            buf.readVarInt()));
 
     @Override
     public Type<? extends CustomPacketPayload> type() {

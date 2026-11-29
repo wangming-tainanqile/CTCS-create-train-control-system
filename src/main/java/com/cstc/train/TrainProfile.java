@@ -33,21 +33,39 @@ public class TrainProfile {
     public TrainSound runSound = TrainSound.VANILLA;
     /** Namespaced sound id used when runSound is CUSTOM. */
     public String customSoundId = "";
+    /**
+     * Right-of-way priority, 0-9 (default 5). When two ATP trains meet, the one
+     * with the LOWER value yields. Equal values are broken by train UUID so
+     * exactly one train always gives way.
+     */
+    public int priority = 5;
+
+    public static final int DEFAULT_PRIORITY = 5;
 
     public TrainProfile() {
     }
 
     public TrainProfile(float acceleration, float maxSpeedKmh, StartSound startSound,
                         TrainSound runSound, String customSoundId) {
+        this(acceleration, maxSpeedKmh, startSound, runSound, customSoundId, DEFAULT_PRIORITY);
+    }
+
+    public TrainProfile(float acceleration, float maxSpeedKmh, StartSound startSound,
+                        TrainSound runSound, String customSoundId, int priority) {
         this.acceleration = acceleration;
         this.maxSpeedKmh = maxSpeedKmh;
         this.startSound = startSound;
         this.runSound = runSound;
         this.customSoundId = customSoundId == null ? "" : customSoundId;
+        this.priority = clampPriority(priority);
+    }
+
+    public static int clampPriority(int value) {
+        return Math.max(0, Math.min(9, value));
     }
 
     public TrainProfile copy() {
-        return new TrainProfile(acceleration, maxSpeedKmh, startSound, runSound, customSoundId);
+        return new TrainProfile(acceleration, maxSpeedKmh, startSound, runSound, customSoundId, priority);
     }
 
     /** Convert km/h to Create's internal speed unit (blocks/tick). */

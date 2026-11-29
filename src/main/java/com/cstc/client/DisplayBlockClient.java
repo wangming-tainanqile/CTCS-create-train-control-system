@@ -87,7 +87,12 @@ public final class DisplayBlockClient {
             be.stationName = extras.stationName() == null ? "" : extras.stationName();
             be.stationDistance = extras.stationDistance();
             be.stationAlert = extras.stationAlert();
-            be.junctionDistance = com.cstc.train.TrackPathInfo.distanceToNextJunction(train);
+            // Track graph is server-authoritative; the client's Train mirror has no
+            // graph, so the value is computed on the server and sent with extras.
+            be.junctionDistance = extras.junctionDistance();
+            be.priority = extras.priority();
+            be.yielding = extras.yielding();
+            be.passingAside = extras.passingAside();
         }
     }
 }

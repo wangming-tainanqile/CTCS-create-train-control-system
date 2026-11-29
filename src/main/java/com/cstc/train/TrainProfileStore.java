@@ -75,7 +75,9 @@ public final class TrainProfileStore {
                                 obj.has("startSound") ? obj.get("startSound").getAsInt() : 0),
                         TrainProfile.TrainSound.fromId(
                                 obj.has("runSound") ? obj.get("runSound").getAsInt() : 0),
-                        obj.has("customSoundId") ? obj.get("customSoundId").getAsString() : "");
+                        obj.has("customSoundId") ? obj.get("customSoundId").getAsString() : "",
+                        obj.has("priority") ? obj.get("priority").getAsInt()
+                                : TrainProfile.DEFAULT_PRIORITY);
                 PROFILES.put(id, profile);
             }
             CSTCMod.LOGGER.info("[CTCS] Loaded {} train profiles", PROFILES.size());
@@ -96,6 +98,7 @@ public final class TrainProfileStore {
                 obj.addProperty("startSound", p.startSound.ordinal());
                 obj.addProperty("runSound", p.runSound.ordinal());
                 obj.addProperty("customSoundId", p.customSoundId);
+                obj.addProperty("priority", p.priority);
                 entries.add(entry.getKey().toString(), obj);
             }
             root.add("profiles", entries);

@@ -58,6 +58,17 @@ SOFTWARE.
 - 来源：https://github.com/Creators-of-Create/Create
 - 说明：本项目通过其公开 API 交互，未捆绑 Create 的代码或资源。
 
+## 5. CreateTrainControl（VVVF / 牵引电机音效）
+- 来源：https://github.com/AndreaFrederica/CreateTrainControl
+- 作者：AndreaFrederica
+- 许可证：MIT（许可原文见 `licenses/CreateTrainControl-MIT.txt`）
+- 参考/使用内容：8 段 VVVF 逆变音 + 2 段电机音的音效文件，以及按速度分层切换音轨、变频调调的实现思路。
+  `VvvfPlayback` 为本项目改写，播放实例与清理逻辑独立实现。
+- 上游说明：最初的 VVVF 音频与实现 Demo 由「和光 Channel」提供。
+- 第三方：上游自带的 Wenting Zhang 音效许可见
+  `licenses/CreateTrainControl-ThirdParty-WentingZhang-MIT.txt`。
+- 两份 MIT 许可原文按许可要求随本仓库分发。
+
 ---
 
-CTCS 本体的声音、贴图与界面代码为本项目原创生成。
+除上述明确标注的音效外，CTCS 本体的贴图、界面与逻辑代码为本项目原创生成。

@@ -17,16 +17,18 @@ import java.util.UUID;
 public class TrainComputerScreen extends Screen {
 
     private static final int WIDTH = 292;
-    private static final int HEIGHT = 222;
+    private static final int HEIGHT = 250;
 
     private final UUID trainId;
     private final String trainName;
     private final float initialAcceleration;
     private final float initialMaxSpeed;
     private final boolean atpInstalled;
+    private final int initialPriority;
 
     private EditBox accelerationField;
     private EditBox speedField;
+    private EditBox priorityField;
     private Button startSoundButton;
     private Button runSoundButton;
     private EditBox customSoundField;
@@ -48,6 +50,7 @@ public class TrainComputerScreen extends Screen {
         this.selectedRunSound = packet.runSound();
         this.initialCustomSound = packet.customSoundId() == null ? "" : packet.customSoundId();
         this.atpInstalled = packet.atpInstalled();
+        this.initialPriority = packet.priority();
     }
 
     @Override
@@ -90,6 +93,13 @@ public class TrainComputerScreen extends Screen {
         customSoundField.setHint(Component.literal("minecraft:ambient.cave"));
         addRenderableWidget(customSoundField);
 
+        priorityField = new EditBox(font, leftPos + 126, topPos + 188, 140, 18, Component.literal(""));
+        priorityField.setValue(String.valueOf(initialPriority));
+        priorityField.setMaxLength(2);
+        priorityField.setFilter(text -> text.isEmpty() || text.matches("[0-9]{1,2}"));
+        priorityField.setEditable(atpInstalled);
+        addRenderableWidget(priorityField);
+
         addRenderableWidget(Button.builder(Component.translatable("gui.cstc.apply"), b -> apply())
                 .bounds(leftPos + 32, topPos + HEIGHT - 28, 100, 22).build());
         addRenderableWidget(Button.builder(Component.translatable("gui.cstc.close"), b -> onClose())
@@ -118,20 +128,22 @@ public class TrainComputerScreen extends Screen {
     private void apply() {
         float acceleration;
         float speed;
+        int priority;
         try {
             acceleration = Float.parseFloat(accelerationField.getValue().trim());
             speed = Float.parseFloat(speedField.getValue().trim());
+            priority = Integer.parseInt(priorityField.getValue().trim());
         } catch (NumberFormatException e) {
             status = "§c" + Component.translatable("gui.cstc.invalid_number").getString();
             return;
         }
-        if (acceleration <= 0 || speed <= 0) {
+        if (acceleration <= 0 || speed <= 0 || priority < 0 || priority > 9) {
             status = "§c" + Component.translatable("gui.cstc.invalid_number").getString();
             return;
         }
         PacketDistributor.sendToServer(new ServerboundProfilePacket(
                 trainId, acceleration, speed, selectedStartSound, selectedRunSound,
-                customSoundField.getValue().trim()));
+                customSoundField.getValue().trim(), priority));
         status = "§a" + Component.translatable("gui.cstc.sent").getString();
     }
 
@@ -155,6 +167,7 @@ public class TrainComputerScreen extends Screen {
         g.drawString(font, Component.translatable("gui.cstc.start_sound"), leftPos + 12, topPos + 108, 0xFFFFFF, false);
         g.drawString(font, Component.translatable("gui.cstc.run_sound"), leftPos + 12, topPos + 136, 0xFFFFFF, false);
         g.drawString(font, Component.translatable("gui.cstc.custom_sound"), leftPos + 12, topPos + 164, 0xFFFFFF, false);
+        g.drawString(font, Component.translatable("gui.cstc.priority"), leftPos + 12, topPos + 192, 0xFFFFFF, false);
         if (!atpInstalled)
             g.drawString(font, "§c" + Component.translatable("gui.cstc.atp_not_installed").getString(),
                     leftPos + 12, topPos + HEIGHT - 46, 0xFFFFFF, false);

@@ -46,6 +46,10 @@ public class DisplayBlockEntity extends BlockEntity {
     public boolean stationAlert = false;
     /** Blocks of track left before the next junction / end of line. */
     public float junctionDistance = -1F;
+    /** Right-of-way state mirrored from the server for the HUD-style screen. */
+    public int priority = com.cstc.train.TrainProfile.DEFAULT_PRIORITY;
+    public boolean yielding = false;
+    public boolean passingAside = false;
     public boolean hasData = false;
 
     public DisplayBlockEntity(BlockPos pos, BlockState state) {
@@ -81,6 +85,9 @@ public class DisplayBlockEntity extends BlockEntity {
                 || stationAlert != p.stationAlert()
                 || !stationName.equals(p.stationName())
                 || Math.abs(stationDistance - p.stationDistance()) > 0.5F
+                || yielding != p.yielding()
+                || passingAside != p.passingAside()
+                || priority != p.priority()
                 || !trainName.equals(p.trainName());
         hasData = true;
         trainName = p.trainName() == null ? "" : p.trainName();
@@ -94,6 +101,9 @@ public class DisplayBlockEntity extends BlockEntity {
         stationName = p.stationName() == null ? "" : p.stationName();
         stationDistance = p.stationDistance();
         stationAlert = p.stationAlert();
+        priority = p.priority();
+        yielding = p.yielding();
+        passingAside = p.passingAside();
         return changed;
     }
 
@@ -189,6 +199,9 @@ public class DisplayBlockEntity extends BlockEntity {
         tag.putFloat("StationDistance", stationDistance);
         tag.putBoolean("StationAlert", stationAlert);
         tag.putFloat("JunctionDistance", junctionDistance);
+        tag.putInt("Priority", priority);
+        tag.putBoolean("Yielding", yielding);
+        tag.putBoolean("PassingAside", passingAside);
     }
 
     private void readSnapshot(CompoundTag tag) {
@@ -205,5 +218,9 @@ public class DisplayBlockEntity extends BlockEntity {
         stationDistance = tag.contains("StationDistance") ? tag.getFloat("StationDistance") : -1F;
         stationAlert = tag.getBoolean("StationAlert");
         junctionDistance = tag.contains("JunctionDistance") ? tag.getFloat("JunctionDistance") : -1F;
+        priority = tag.contains("Priority") ? tag.getInt("Priority")
+                : com.cstc.train.TrainProfile.DEFAULT_PRIORITY;
+        yielding = tag.getBoolean("Yielding");
+        passingAside = tag.getBoolean("PassingAside");
     }
 }
