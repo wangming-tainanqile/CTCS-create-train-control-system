@@ -49,6 +49,8 @@ public final class TrainAudioTicker {
     private static final Map<UUID, PosSample> LAST_POS = new HashMap<>();
     private static final Map<UUID, Float> SMOOTH_SPEED = new HashMap<>();
     private static final Set<UUID> SPEED_REPORTED = new HashSet<>();
+    /** One-line, once-per-train diagnostics so a silent train can be traced. */
+    private static final Set<UUID> SEEN_REPORTED = new HashSet<>();
 
     private TrainAudioTicker() {
     }
@@ -96,6 +98,10 @@ public final class TrainAudioTicker {
 
             boolean wantVvvf = runSound == 1 || startSound == 2; // ELECTRIC
             boolean wantPlain = runSound == 2 || runSound == 3 || runSound == 4;
+            if (SEEN_REPORTED.add(id))
+                CSTCMod.LOGGER.info("[CTCS] Audio sees train {} at {}m: profile={}, run={}, start={}, willPlay={}",
+                        id, String.format("%.0f", Math.sqrt(Math.max(0D, chosenDist.get(id)))),
+                        local != null, runSound, startSound, wantVvvf || wantPlain);
             if (!wantVvvf && !wantPlain) {
                 stop(id);
                 continue;
