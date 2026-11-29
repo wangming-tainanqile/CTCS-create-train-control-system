@@ -24,11 +24,26 @@ public abstract class NavigationMixin {
     @Shadow
     public Train train;
 
+    /**
+     * Set once when ATP code cannot be linked into this class. Kept as a plain
+     * boolean field on the target class so the guard itself never needs to
+     * resolve another cstc type while the loader is in a bad state.
+     */
+    private static boolean cstc_atpUnavailable;
+
     @Inject(method = "tick", at = @At("RETURN"))
     private void cstc_atpTick(Level level, CallbackInfo ci) {
-        if (train == null)
+        if (train == null || cstc_atpUnavailable)
             return;
-        AtpController.tick(level, train, train.currentlyBackwards);
+        try {
+            AtpController.tick(level, train, train.currentlyBackwards);
+        } catch (Throwable t) {
+            // Never let ATP take the server tick loop down. If the class could not
+            // be linked we stay disabled instead of retrying every tick.
+            cstc_atpUnavailable = true;
+            System.err.println("[CTCS] ATP disabled: " + t);
+            t.printStackTrace();
+        }
     }
 
     /**
@@ -41,9 +56,17 @@ public abstract class NavigationMixin {
     @Inject(method = "control", at = @At("HEAD"), cancellable = true)
     private void cstc_sidingSteer(TravellingPoint mp,
                                   CallbackInfoReturnable<TravellingPoint.ITrackSelector> cir) {
-        if (train == null || train.id == null)
+        if (train == null || train.id == null || cstc_atpUnavailable)
             return;
-        if (!PassingController.shouldPullAside(train.id))
+        boolean pullAside;
+        try {
+            pullAside = PassingController.shouldPullAside(train.id);
+        } catch (Throwable t) {
+            cstc_atpUnavailable = true;
+            System.err.println("[CTCS] passing siding disabled: " + t);
+            return;
+        }
+        if (!pullAside)
             return;
         // Same selector Create uses for manual RIGHT steering (trajectory x up).
         cir.setReturnValue(mp.steer(TravellingPoint.SteerDirection.RIGHT, new Vec3(0, 1, 0)));
