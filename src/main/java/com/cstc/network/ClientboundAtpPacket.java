@@ -13,9 +13,9 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 import java.util.UUID;
 
-/** ATP state for the client-side ICE3 style dashboard. */
+/** ATP state + live speed for the client-side dashboard and display blocks. */
 public record ClientboundAtpPacket(UUID trainId, float limitKmh, float maxSpeedKmh,
-                                   float distance, int zone)
+                                   float distance, int zone, float speedKmh)
         implements CustomPacketPayload {
 
     public static final Type<ClientboundAtpPacket> TYPE =
@@ -28,6 +28,7 @@ public record ClientboundAtpPacket(UUID trainId, float limitKmh, float maxSpeedK
                     ByteBufCodecs.FLOAT, ClientboundAtpPacket::maxSpeedKmh,
                     ByteBufCodecs.FLOAT, ClientboundAtpPacket::distance,
                     ByteBufCodecs.VAR_INT, ClientboundAtpPacket::zone,
+                    ByteBufCodecs.FLOAT, ClientboundAtpPacket::speedKmh,
                     ClientboundAtpPacket::new);
 
     @Override
@@ -39,6 +40,7 @@ public record ClientboundAtpPacket(UUID trainId, float limitKmh, float maxSpeedK
         AtpStatus.Zone[] zones = AtpStatus.Zone.values();
         int index = Math.max(0, Math.min(zones.length - 1, packet.zone));
         AtpHudState.update(packet.trainId,
-                new AtpStatus(zones[index], packet.distance, packet.limitKmh, packet.maxSpeedKmh));
+                new AtpStatus(zones[index], packet.distance, packet.limitKmh, packet.maxSpeedKmh,
+                        packet.speedKmh));
     }
 }

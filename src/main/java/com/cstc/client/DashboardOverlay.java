@@ -57,8 +57,10 @@ public final class DashboardOverlay {
             return;
 
         Train train = carriage.train;
-        double kmh = Math.abs(train.speed) * 72.0;
         AtpStatus status = AtpHudState.get(train.id);
+        // Client-side Create Train.speed is always 0 (railway state is server-only).
+        // Fall back to the server-sampled speed carried in the ATP packet.
+        double kmh = status.speedKmh >= 0F ? status.speedKmh : Math.abs(train.speed) * 72.0;
         TrainExtrasState.Entry extras = TrainExtrasState.get(train.id);
         float serverMax = status.maxSpeedKmh < Float.MAX_VALUE && status.maxSpeedKmh > 0
                 ? status.maxSpeedKmh

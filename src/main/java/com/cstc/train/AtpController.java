@@ -381,9 +381,12 @@ public final class AtpController {
 
         float maxSpeed = status.maxSpeedKmh < Float.MAX_VALUE
                 ? status.maxSpeedKmh : maxSpeedKmh(train);
+        // The client's Create Train mirror has speed == 0 (server-authoritative),
+        // so displays/HUD must read the speed we send from the real server train.
+        float liveSpeedKmh = (float) Math.abs(train.speed) * 72F;
         ClientboundAtpPacket packet = new ClientboundAtpPacket(
                 train.id, status.limitKmh, maxSpeed,
-                (float) Math.min(status.distance, 999.0), status.zone.ordinal());
+                (float) Math.min(status.distance, 999.0), status.zone.ordinal(), liveSpeedKmh);
 
         TrainProfile profile = TrainProfileStore.get(train.id);
         String stationName = "—";

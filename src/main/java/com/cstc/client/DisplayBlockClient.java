@@ -74,9 +74,12 @@ public final class DisplayBlockClient {
         private static void fill(DisplayBlockEntity be, com.simibubi.create.content.trains.entity.Train train) {
             be.hasData = true;
             be.trainName = train.name != null ? train.name.getString() : "Train";
-            be.speedKmh = (float) (Math.abs(train.speed) * 72.0);
-            be.throttle = train.throttle;
             AtpStatus status = AtpHudState.get(train.id);
+            // The client Train mirror reports speed 0; use the server-sampled value
+            // from the ATP packet so on-train displays read the real speed.
+            be.speedKmh = status.speedKmh >= 0F
+                    ? status.speedKmh : (float) (Math.abs(train.speed) * 72.0);
+            be.throttle = train.throttle;
             be.configuredMax = status.maxSpeedKmh < Float.MAX_VALUE && status.maxSpeedKmh > 0
                     ? status.maxSpeedKmh : 0F;
             be.limitKmh = status.limitKmh;
