@@ -66,7 +66,12 @@ public abstract class TrainMixin {
         Train train = (Train) (Object) this;
         if (train.navigation != null && train.navigation.destination != null)
             return;
-        AtpController.tick(level, train, train.currentlyBackwards);
+        try {
+            AtpController.tick(level, train, train.currentlyBackwards);
+        } catch (LinkageError | RuntimeException t) {
+            // A failed ATP tick must never take the whole server tick loop down.
+            CSTCMod.reportAtpFailure(t);
+        }
     }
 
     @Inject(method = "tick", at = @At("RETURN"))

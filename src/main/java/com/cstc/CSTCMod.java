@@ -133,6 +133,10 @@ public class CSTCMod {
                     .build());
 
     public CSTCMod(IEventBus modEventBus, ModContainer container) {
+        // Must run before anything else: see ClassPreloader for why every class is
+        // touched during startup instead of on first gameplay use.
+        ClassPreloader.preload();
+
         CSTCConfig.load();
         TrainProfileStore.load();
         com.cstc.train.AtpLinkStore.load();
@@ -149,6 +153,20 @@ public class CSTCMod {
 
         LOGGER.info("[CTCS] Train control mod loaded. ATP={}, HUD={}",
                 CSTCConfig.atpEnabled, CSTCConfig.hudEnabled);
+    }
+
+    private static final java.util.Set<String> reportedFailures =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** Logs the first failure of a subsystem once per session instead of every tick. */
+    public static void reportFailure(String where, Throwable t) {
+        if (reportedFailures.add(where))
+            LOGGER.error("[CTCS] {} failed; that part is paused for this session", where, t);
+    }
+
+    /** Called from mixin code when one ATP tick throws. */
+    public static void reportAtpFailure(Throwable t) {
+        reportFailure("ATP tick", t);
     }
 
     private static DeferredHolder<SoundEvent, SoundEvent> registerSound(String name) {

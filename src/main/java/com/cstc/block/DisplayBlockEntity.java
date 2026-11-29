@@ -127,21 +127,26 @@ public class DisplayBlockEntity extends BlockEntity {
         if (level.isClientSide || level.getGameTime() % 10 != 0)
             return;
 
-        Train train = resolveTrain(level, pos, be);
-        if (train == null) {
-            if (be.hasData || be.trainId != null) {
-                be.clearData();
-                be.trainId = null;
+        try {
+            Train train = resolveTrain(level, pos, be);
+            if (train == null) {
+                if (be.hasData || be.trainId != null) {
+                    be.clearData();
+                    be.trainId = null;
+                    be.sync();
+                }
+                return;
+            }
+            if (be.trainId == null) {
+                be.trainId = train.id;
                 be.sync();
             }
-            return;
+            if (com.cstc.network.DisplayPackets.fill(be, train, level))
+                be.sync();
+        } catch (LinkageError | RuntimeException t) {
+            // A broken screen must not take the server tick loop down with it.
+            com.cstc.CSTCMod.reportFailure("display tick", t);
         }
-        if (be.trainId == null) {
-            be.trainId = train.id;
-            be.sync();
-        }
-        if (com.cstc.network.DisplayPackets.fill(be, train, level))
-            be.sync();
     }
 
     private static Train resolveTrain(Level level, BlockPos pos, DisplayBlockEntity be) {
