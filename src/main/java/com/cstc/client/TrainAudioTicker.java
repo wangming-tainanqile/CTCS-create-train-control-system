@@ -8,6 +8,7 @@ import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.Entity;
@@ -52,11 +53,36 @@ public final class TrainAudioTicker {
     /** One-line, once-per-train diagnostics so a silent train can be traced. */
     private static final Set<UUID> SEEN_REPORTED = new HashSet<>();
 
+    /** Set by /ctcs fix: send one-shot diagnostics to the player's chat, not latest.log. */
+    private static boolean reportToChat = false;
+    private static int reportTicks = 0;
+
     private TrainAudioTicker() {
+    }
+
+    /** Called on the client when the server answers /ctcs fix. */
+    public static void requestDiagnostics() {
+        stopAll();
+        SEEN_REPORTED.clear();
+        SPEED_REPORTED.clear();
+        reportToChat = true;
+        reportTicks = 100;
+    }
+
+    private static void report(String text) {
+        if (reportToChat) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player != null)
+                mc.player.displayClientMessage(Component.literal(text), false);
+        } else {
+            CSTCMod.LOGGER.info(text);
+        }
     }
 
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
+        if (reportTicks > 0 && --reportTicks == 0)
+            reportToChat = false;
         Minecraft mc = Minecraft.getInstance();
         if (!(mc.level instanceof ClientLevel level) || mc.player == null) {
             stopAll();
@@ -99,9 +125,9 @@ public final class TrainAudioTicker {
             boolean wantVvvf = runSound == 1 || startSound == 2; // ELECTRIC
             boolean wantPlain = runSound == 2 || runSound == 3 || runSound == 4;
             if (SEEN_REPORTED.add(id))
-                CSTCMod.LOGGER.info("[CTCS] Audio sees train {} at {}m: profile={}, run={}, start={}, willPlay={}",
-                        id, String.format("%.0f", Math.sqrt(Math.max(0D, chosenDist.get(id)))),
-                        local != null, runSound, startSound, wantVvvf || wantPlain);
+                report(String.format("§b[CTCS] 声音检测：列车 %s，距离 %.0f m，配置=%s，运行音=%d，起步音=%d，应播放=%s",
+                        id, Math.sqrt(Math.max(0D, chosenDist.get(id))),
+                        local != null, runSound, startSound, wantVvvf || wantPlain));
             if (!wantVvvf && !wantPlain) {
                 stop(id);
                 continue;
@@ -120,8 +146,8 @@ public final class TrainAudioTicker {
                 playback = wantVvvf ? VvvfPlayback.vvvf(carriage) : VvvfPlayback.single(plain, carriage);
                 PLAYBACKS.put(id, playback);
                 SOUND_KEYS.put(id, key);
-                CSTCMod.LOGGER.info("[CTCS] Started {}sound for train {} (run={}, start={})",
-                        wantVvvf ? "VVVF " : "", id, runSound, startSound);
+                report(String.format("§a[CTCS] 已启动%s音效：列车 %s（运行音=%d，起步音=%d）",
+                        wantVvvf ? "VVVF " : "", id, runSound, startSound));
             }
             playback.update(speedKmh);
         }
@@ -149,7 +175,7 @@ public final class TrainAudioTicker {
         SMOOTH_SPEED.put(id, smoothed);
         // One-shot confirmation that client-side displacement tracking works.
         if (smoothed > 3F && SPEED_REPORTED.add(id))
-            CSTCMod.LOGGER.info("[CTCS] Audio speed for train {}: {} km/h", id, String.format("%.1f", smoothed));
+            report(String.format("§7[CTCS] 车速检测：列车 %s，%.1f km/h", id, smoothed));
         return smoothed;
     }
 

@@ -27,5 +27,7 @@ public final class ModPackets {
                 ClientboundDisplayPacket::handle);
         registrar.playToClient(ClientboundTrainExtrasPacket.TYPE, ClientboundTrainExtrasPacket.CODEC,
                 ClientboundTrainExtrasPacket::handle);
+        registrar.playToClient(ClientboundFixPacket.TYPE, ClientboundFixPacket.CODEC,
+                ClientboundFixPacket::handle);
     }
 }

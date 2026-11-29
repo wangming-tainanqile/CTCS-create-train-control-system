@@ -57,6 +57,10 @@ public final class AtpLinkStore {
         return LINKS.get(key(level, pos));
     }
 
+    public static synchronized int count() {
+        return LINKS.size();
+    }
+
     // ------------------------------------------------------------- player selection
 
     public static void selectAtp(Player player, BlockPos pos) {

@@ -26,7 +26,6 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -146,7 +145,6 @@ public class CSTCMod {
 
         modEventBus.addListener(this::commonSetup);
         modEventBus.addListener(this::buildCreativeTab);
-        NeoForge.EVENT_BUS.addListener(this::onPlayerJoin);
         NeoForge.EVENT_BUS.addListener(this::onServerStopping);
 
         LOGGER.info("[CTCS] Train control mod loaded. ATP={}, HUD={}",
@@ -175,11 +173,6 @@ public class CSTCMod {
             event.accept(STATION_DISPLAY_ITEM.get());
             event.accept(TRAIN_LINKER_ITEM.get());
         }
-    }
-
-    private void onPlayerJoin(PlayerEvent.PlayerLoggedInEvent event) {
-        event.getEntity().sendSystemMessage(Component.literal(
-                "§b[CTCS] 列车控制 Mod 已加载。创造模式物品栏下方第二行标签「CTCS 列车控制」内有列车电脑、ATP 模块和两种显示屏；也可在红石/交通分类找到。"));
     }
 
     private void onServerStopping(ServerStoppingEvent event) {
