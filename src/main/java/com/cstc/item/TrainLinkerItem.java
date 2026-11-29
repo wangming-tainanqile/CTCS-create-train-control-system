@@ -5,7 +5,7 @@ import com.cstc.block.DisplayBlockEntity;
 import com.cstc.block.StationDisplayBlock;
 import com.cstc.block.TrainDisplayBlock;
 import com.cstc.train.AtpLinkStore;
-import com.cstc.train.TrainLookup;
+import com.cstc.block.DisplayBlockEntity;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import net.minecraft.ChatFormatting;
@@ -115,7 +115,7 @@ public class TrainLinkerItem extends Item {
             if (linked != null)
                 return linked;
         }
-        return TrainLookup.findTrainForDisplay(level, screenPos);
+        return DisplayBlockEntity.findTrainForDisplay(level, screenPos);
     }
 
     private static String trainName(UUID id) {

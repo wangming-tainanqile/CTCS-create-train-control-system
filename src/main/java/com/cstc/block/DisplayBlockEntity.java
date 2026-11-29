@@ -2,8 +2,10 @@ package com.cstc.block;
 
 import com.cstc.network.ClientboundDisplayPacket;
 import com.simibubi.create.Create;
+import com.simibubi.create.content.trains.entity.Carriage;
+import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.Train;
-import com.cstc.train.TrainLookup;
+import com.simibubi.create.content.trains.station.GlobalStation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -150,8 +152,55 @@ public class DisplayBlockEntity extends BlockEntity {
             if (bound != null && !bound.derailed)
                 return bound;
         }
-        UUID nearest = TrainLookup.findTrainForDisplay(level, pos);
+        UUID nearest = findTrainForDisplay(level, pos);
         return nearest == null ? null : Create.RAILWAYS.trains.get(nearest);
+    }
+
+    /**
+     * Station-bound train first, then the nearest physical train. Kept inline on
+     * this class so no helper class has to be resolved at runtime by the screen.
+     */
+    @javax.annotation.Nullable
+    public static UUID findTrainForDisplay(Level level, BlockPos pos) {
+        if (Create.RAILWAYS == null || Create.RAILWAYS.trains == null)
+            return null;
+
+        UUID atStation = null;
+        double stationBest = 32.0 * 32.0;
+        for (Train train : Create.RAILWAYS.trains.values()) {
+            if (train == null || train.derailed || train.id == null)
+                continue;
+            GlobalStation station = train.getCurrentStation();
+            if (station == null || station.getBlockEntityPos() == null)
+                continue;
+            double distance = pos.distSqr(station.getBlockEntityPos());
+            if (distance < stationBest) {
+                stationBest = distance;
+                atStation = train.id;
+            }
+        }
+        if (atStation != null)
+            return atStation;
+
+        UUID nearest = null;
+        double nearestBest = 48.0 * 48.0;
+        for (Train train : Create.RAILWAYS.trains.values()) {
+            if (train == null || train.derailed || train.id == null || train.carriages == null)
+                continue;
+            for (Carriage carriage : train.carriages) {
+                if (carriage == null)
+                    continue;
+                CarriageContraptionEntity entity = carriage.anyAvailableEntity();
+                if (entity == null || entity.level() != level)
+                    continue;
+                double distance = entity.blockPosition().distSqr(pos);
+                if (distance < nearestBest) {
+                    nearestBest = distance;
+                    nearest = train.id;
+                }
+            }
+        }
+        return nearest;
     }
 
     // ---------------------------------------------------------------- persistence

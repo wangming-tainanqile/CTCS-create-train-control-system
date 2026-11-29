@@ -1,7 +1,6 @@
 package com.cstc.block;
 
 import com.cstc.CSTCMod;
-import com.cstc.train.TrainLookup;
 import com.mojang.serialization.MapCodec;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
@@ -88,7 +87,7 @@ public class TrainDisplayBlock extends HorizontalDirectionalBlock implements Ent
     public InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
                                             Player player, BlockHitResult hit) {
         if (!level.isClientSide) {
-            UUID trainId = TrainLookup.findTrainForDisplay(level, pos);
+            UUID trainId = DisplayBlockEntity.findTrainForDisplay(level, pos);
             if (trainId == null) {
                 player.displayClientMessage(Component.translatable("chat.cstc.no_train_at_station"), true);
                 return InteractionResult.CONSUME;
