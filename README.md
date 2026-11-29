@@ -103,9 +103,11 @@ HUD 上会显示该车的 `P0–P9` 优先级与让行状态。因为多数人�
 | Minecraft | 1.21.1 |
 | NeoForge | 21.1.248 及以上 |
 | Create | 6.0.10 及以上（`6.0.10-281` 测试通过） |
-| Java | 21 |
+| Java | **必须是 21**（不要使用 22/24/26 等更高版本） |
 
 > Create 版本必须匹配：本项目有 5 个 Mixin 注入 Create / 原版渲染的内部方法，版本不符会在启动时直接崩溃并提示注入失败。
+
+> **Java 版本为什么必须是 21**：1.21.1 的 NeoForge 依赖 SecureJarHandler 加载模组类。使用 Java 22/24/26 启动时，它会在运行中偶发 `NoClassDefFoundError: com/cstc/...`（类名每次可能不同，例如 `TrainLookup`、`AtpController$TrackObstacle`），即使 jar 内类文件完好也会崩。这是 Java 版本不兼容导致的类加载失败，不是模组缺文件——**换回 Java 21 即可解决**。PCL2 用户可在「版本设置 → Java」里选择 JDK 21，不要用自动选中的高版本 JDK。
 
 ### 步骤
 
