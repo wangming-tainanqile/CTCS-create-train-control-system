@@ -107,7 +107,11 @@ HUD 上会显示该车的 `P0–P9` 优先级与让行状态。因为多数人�
 
 > Create 版本必须匹配：本项目有 5 个 Mixin 注入 Create / 原版渲染的内部方法，版本不符会在启动时直接崩溃并提示注入失败。
 
-> **Java 版本为什么必须是 21**：1.21.1 的 NeoForge 依赖 SecureJarHandler 加载模组类。使用 Java 22/24/26 启动时，它会在运行中偶发 `NoClassDefFoundError: com/cstc/...`（类名每次可能不同，例如 `TrainLookup`、`AtpController$TrackObstacle`），即使 jar 内类文件完好也会崩。这是 Java 版本不兼容导致的类加载失败，不是模组缺文件——**换回 Java 21 即可解决**。PCL2 用户可在「版本设置 → Java」里选择 JDK 21，不要用自动选中的高版本 JDK。
+> **不要在游戏运行时替换 `cstc-1.0.0.jar`**：NeoForge 的 SecureJarHandler 会为 mod jar 保留文件句柄并缓存已读取的条目。游戏运行期间覆盖这个 jar，正在运行的 JVM 后续再去读取尚未加载的类就会失败，抛出 `java.lang.NoClassDefFoundError: com/cstc/...`（类名每次可能不同，例如 `TrainLookup`、`AtpController$TrackObstacle`、`AtpController`），整个服务器 tick 循环崩溃、存档退回主菜单。而 jar 文件本身完全正常，`unzip -t` 和 `javap` 都能读——所以很容易误判成「模组缺类」或「Java 版本不兼容」。**正确做法：完全退出游戏（确认任务管理器里没有 java 进程）→ 替换 jar → 重新启动。**
+>
+> 模组自身也做了两层防护：启动时 `ClassPreloader` 会把 jar 内所有类一次性加载完，运行期不再需要读 jar；`TrainMixin` / `NavigationMixin` 的每个注入点都包了 `Throwable` 兜底，万一仍然链接失败，只停用对应功能并在日志打印一次 `[CTCS] ... disabled`，不会崩服。
+>
+> Java 版本建议使用 **21**（1.21.1 官方支持范围），Java 22/24/26 不属于 NeoForge 1.21.1 的支持组合。
 
 ### 步骤
 
