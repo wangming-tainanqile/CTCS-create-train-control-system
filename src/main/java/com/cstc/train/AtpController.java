@@ -50,6 +50,32 @@ public final class AtpController {
     /** How many ticks a yield marker stays valid without being refreshed. */
     private static final long YIELD_TTL = 20L;
 
+    /**
+     * targetSpeed ATP overwrote when it force-stopped a train, keyed by that
+     * train. Create never re-applies throttle on its own after ATP zeroes the
+     * target, so without this the train stays parked forever even once the
+     * obstruction is gone - which looks exactly like "ATP randomly locked my
+     * train".
+     */
+    private static final Map<UUID, Double> HELD_TARGET = new HashMap<>();
+
+    /**
+     * self train -> (obstacle train -> gameTime until which it is ignored).
+     * Populated when ATP detects it has been holding a train against an
+     * obstacle that is itself standing still, i.e. a deadlock or a misread
+     * occupancy on a graph shared by several lines.
+     */
+    private static final Map<UUID, Map<UUID, Long>> IGNORED = new HashMap<>();
+
+    /** How long an obstacle stays ignored after a deadlock release. */
+    private static final long IGNORE_TTL = 200L;
+
+    /** self train -> the obstacle currently being held against and for how long. */
+    private static final Map<UUID, HoldState> HOLDS = new HashMap<>();
+
+    private record HoldState(UUID obstacle, long since) {
+    }
+
     private record YieldInfo(UUID target, long gameTime) {
     }
 
@@ -129,6 +155,10 @@ public final class AtpController {
         Map<TrackEdge, List<TrackObstacle>> occupancy = buildOccupancy(train.graph, train);
         ScanResult scan = scanAhead(train.graph, train, leadingPoint, occupancy, scanDist, null);
 
+        // Runs before any early return below: a train already parked by ATP is
+        // the one most in need of its throttle being handed back.
+        maybeReleaseStaleHold(train, gameTime);
+
         boolean yielding = false;
         Train other = scan.other();
         double closest = scan.distance();
@@ -175,12 +205,14 @@ public final class AtpController {
         double destinationDistance = destination == null ? -1
                 : Math.max(0, train.navigation.distanceToDestination);
         if (other == null && destinationDistance >= 0 && destinationDistance <= closest + 12.0) {
+            releaseHold(train);
             publish(level, train, AtpStatus.CLEAR, yielding, aside);
             return;
         }
         boolean lineEnd = other == null;
 
         if (closest >= scanDist || closest == Double.MAX_VALUE) {
+            releaseHold(train);
             publish(level, train, AtpStatus.CLEAR, yielding, aside);
             return;
         }
@@ -196,9 +228,17 @@ public final class AtpController {
             // Line-end protection brakes, but never teleports the train to a
             // standstill - the driver / Create navigation still needs to creep
             // the last few blocks into the platform.
-            if (!aside && !lineEnd) {
+            //
+            // A train that is still moving ahead is followed, not treated as a
+            // wall. Hard-stopping on a rolling train used to strand trains whose
+            // only "obstacle" was a predecessor that was already pulling away.
+            boolean obstacleRolling = other != null && Math.abs(other.speed) > 0.05;
+            if (!aside && !lineEnd && !obstacleRolling) {
+                if (train.id != null && !HELD_TARGET.containsKey(train.id))
+                    HELD_TARGET.put(train.id, (double) train.targetSpeed);
                 train.speed = 0;
                 train.targetSpeed = 0;
+                recordHold(train, other, gameTime);
             }
             publish(level, train,
                     new AtpStatus(AtpStatus.Zone.STOP, closest, 0, maxSpeedKmh(train)), yielding, aside);
@@ -253,12 +293,96 @@ public final class AtpController {
         for (Train other : Create.RAILWAYS.trains.values()) {
             if (other == self || other.graph != graph || other.derailed || other.carriages == null)
                 continue;
+            if (isIgnored(self.id, other.id))
+                continue;
             for (Carriage carriage : other.carriages) {
                 addPoint(occupancy, carriage.getLeadingPoint(), other);
                 addPoint(occupancy, carriage.getTrailingPoint(), other);
             }
         }
         return occupancy;
+    }
+
+    /** True while {@code self} has decided to look past {@code obstacle}. */
+    private static boolean isIgnored(UUID self, UUID obstacle) {
+        if (self == null || obstacle == null)
+            return false;
+        Map<UUID, Long> map = IGNORED.get(self);
+        if (map == null)
+            return false;
+        Long until = map.get(obstacle);
+        if (until == null)
+            return false;
+        if (tickCounter >= until) {
+            map.remove(obstacle);
+            return false;
+        }
+        return true;
+    }
+
+    private static void ignore(UUID self, UUID obstacle) {
+        if (self == null || obstacle == null)
+            return;
+        IGNORED.computeIfAbsent(self, k -> new HashMap<>()).put(obstacle, tickCounter + IGNORE_TTL);
+    }
+
+    /**
+     * Restores the target speed ATP had zeroed. Safe to call repeatedly.
+     */
+    private static void releaseHold(Train train) {
+        if (train == null || train.id == null)
+            return;
+        Double held = HELD_TARGET.remove(train.id);
+        if (held != null && Math.abs(held) > 0.001)
+            train.targetSpeed = held;
+        HOLDS.remove(train.id);
+    }
+
+    /**
+     * Remembers which obstacle a train is being held against, and since when.
+     * Recording only - release lives in {@link #maybeReleaseStaleHold} so it also
+     * runs on ticks where the train is already standing still.
+     */
+    private static void recordHold(Train self, Train obstacle, long gameTime) {
+        if (self.id == null)
+            return;
+        if (obstacle == null || obstacle.id == null) {
+            HOLDS.remove(self.id);
+            return;
+        }
+        HoldState state = HOLDS.get(self.id);
+        if (state == null || !obstacle.id.equals(state.obstacle()))
+            HOLDS.put(self.id, new HoldState(obstacle.id, gameTime));
+    }
+
+    /**
+     * Releases a hold that has lasted past the grace period while the obstacle
+     * is also standing still. On a graph shared by several lines the occupancy
+     * scan can see a train that will never actually block this one; without an
+     * escape hatch ATP would park both trains forever.
+     */
+    private static void maybeReleaseStaleHold(Train self, long gameTime) {
+        if (self.id == null)
+            return;
+        HoldState state = HOLDS.get(self.id);
+        if (state == null)
+            return;
+        if (gameTime - state.since() < CSTCConfig.atpHoldReleaseTicks)
+            return;
+
+        Train obstacle = Create.RAILWAYS == null || Create.RAILWAYS.trains == null
+                ? null : Create.RAILWAYS.trains.get(state.obstacle());
+        if (obstacle != null && Math.abs(obstacle.speed) >= 0.02) {
+            // It started moving again; nothing to release, normal scanning resumes.
+            HOLDS.remove(self.id);
+            return;
+        }
+        ignore(self.id, state.obstacle());
+        releaseHold(self);
+        HOLDS.remove(self.id);
+        if (CSTCConfig.debugLogging)
+            CSTCMod.LOGGER.info("[ATP] released {} from a suspected false block by {}",
+                    self.id, state.obstacle());
     }
 
     private static void addPoint(Map<TrackEdge, List<TrackObstacle>> map, TravellingPoint point, Train owner) {

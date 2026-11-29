@@ -22,6 +22,12 @@ public final class CSTCConfig {
     public static double finalStopDistance = 5.0;
     public static double safetyFactor = 0.85;
     public static double stationWarningDistance = 30.0;
+    /**
+     * Ticks ATP may hold a train against a stationary obstacle before treating
+     * the block as a misread / deadlock and handing the throttle back.
+     * 40 ticks = 2 s.
+     */
+    public static int atpHoldReleaseTicks = 40;
     /** When true, a slower train asked to give way steers RIGHT into the next siding. */
     public static boolean passingSidingEnabled = true;
     public static boolean debugLogging = false;
@@ -46,6 +52,7 @@ public final class CSTCConfig {
             finalStopDistance = getDouble(o, "finalStopDistance", finalStopDistance);
             safetyFactor = getDouble(o, "safetyFactor", safetyFactor);
             stationWarningDistance = getDouble(o, "stationWarningDistance", stationWarningDistance);
+            atpHoldReleaseTicks = (int) getDouble(o, "atpHoldReleaseTicks", atpHoldReleaseTicks);
             passingSidingEnabled = getBool(o, "passingSidingEnabled", passingSidingEnabled);
             debugLogging = getBool(o, "debugLogging", debugLogging);
         } catch (Exception e) {
@@ -64,6 +71,7 @@ public final class CSTCConfig {
             o.addProperty("finalStopDistance", finalStopDistance);
             o.addProperty("safetyFactor", safetyFactor);
             o.addProperty("stationWarningDistance", stationWarningDistance);
+            o.addProperty("atpHoldReleaseTicks", atpHoldReleaseTicks);
             o.addProperty("passingSidingEnabled", passingSidingEnabled);
             o.addProperty("debugLogging", debugLogging);
             Files.createDirectories(FILE.getParent());

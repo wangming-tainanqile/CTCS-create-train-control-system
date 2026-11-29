@@ -25,7 +25,7 @@ import java.util.Arrays;
 public final class VvvfPlayback {
 
     /** Audible over wheel noise while seated, without drowning the game. */
-    private static final float MASTER_VOLUME = 0.55F;
+    private static final float MASTER_VOLUME = 0.48F;
     /** Quiet inverter hum while the powered train is parked. */
     private static final float IDLE_VOLUME = MASTER_VOLUME * 0.10F;
 
@@ -34,7 +34,22 @@ public final class VvvfPlayback {
     private final LoopingPlayback[] vvvf = new LoopingPlayback[8];
     private final LoopingPlayback[] motor = new LoopingPlayback[2];
     private final LoopingPlayback single;
-    private final float[] volumes = new float[8];
+    /**
+     * Per-layer volume/pitch ramp state. Handing a band straight to the sound
+     * engine makes every gear change a click; real inverters glide between
+     * modulation modes, so the layers are eased instead of switched.
+     */
+    private final float[] targetVolume = new float[8];
+    private final float[] smoothVolume = new float[8];
+    private final float[] targetPitch = { 1F, 1F, 1F, 1F, 1F, 1F, 1F, 1F };
+    private final float[] smoothPitch = { 1F, 1F, 1F, 1F, 1F, 1F, 1F, 1F };
+    private final float[] motorTarget = new float[2];
+    private final float[] motorSmooth = new float[2];
+    private final float[] motorPitchTarget = { 1F, 1F };
+    private final float[] motorPitchSmooth = { 1F, 1F };
+    /** ~0.25 s at 20 Hz: fast enough to track, slow enough to hide the switch. */
+    private static final float VOLUME_RAMP = 0.14F;
+    private static final float PITCH_RAMP = 0.20F;
     private boolean ended;
 
     private VvvfPlayback(CarriageContraptionEntity entity, boolean layered, SoundEvent plain) {
@@ -105,13 +120,11 @@ public final class VvvfPlayback {
         if (sf <= 0.1F) {
             // Parked: keep one quiet inverter layer alive so a powered train is
             // audibly "on", instead of dropping every channel to zero volume.
-            Arrays.fill(volumes, 0F);
-            volumes[0] = IDLE_VOLUME;
-            for (int i = 0; i < 8; i++) {
-                vvvf[i].setVolume(volumes[i]);
-                vvvf[i].setPitch(1.0F);
-                motor[i % 2].setVolume(0F);
-            }
+            Arrays.fill(targetVolume, 0F);
+            targetVolume[0] = IDLE_VOLUME;
+            Arrays.fill(targetPitch, 1F);
+            Arrays.fill(motorTarget, 0F);
+            applyRamp();
             return;
         }
 
@@ -120,21 +133,20 @@ public final class VvvfPlayback {
         float vvvfVolume = MASTER_VOLUME * Math.min(1.0F, sf / 6.0F) * atten * 0.7F;
 
         // Two motor bands cross over at ~32 Hz.
+        Arrays.fill(motorTarget, 0F);
         if (sf < 32F) {
-            motor[0].setVolume(motorVolume);
-            motor[1].setVolume(0F);
-            motor[0].setPitch(sf / 16.0F);
+            motorTarget[0] = motorVolume;
+            motorPitchTarget[0] = sf / 16.0F;
         } else {
-            motor[0].setVolume(0F);
-            motor[1].setVolume(motorVolume);
-            motor[1].setPitch(sf / 64.0F);
+            motorTarget[1] = motorVolume;
+            motorPitchTarget[1] = sf / 64.0F;
         }
 
-        Arrays.fill(volumes, 0F);
+        Arrays.fill(targetVolume, 0F);
         int active;
         float pitch = 1.0F;
         if (sf < 11F) {
-            active = 0;                     // Async 200Hz
+            active = 0;                     // Async, low carrier
         } else if (sf < 27F) {
             active = 1; pitch = sf / 20.0F; // Sync 21
         } else if (sf < 36F) {
@@ -150,11 +162,31 @@ public final class VvvfPlayback {
         } else {
             active = 7; pitch = sf / 80.0F; // Sync 1
         }
-        volumes[active] = Math.max(vvvfVolume, IDLE_VOLUME * 0.5F);
+        targetVolume[active] = Math.max(vvvfVolume, IDLE_VOLUME * 0.5F);
+        if (pitch > 0.05F)
+            targetPitch[active] = pitch;
+
+        applyRamp();
+    }
+
+    /**
+     * Eases every layer towards its target instead of assigning it directly.
+     * Without this each modulation-mode change is an instant cut, which is the
+     * single biggest reason the old set sounded like switching between eight
+     * effects rather than one machine changing speed.
+     */
+    private void applyRamp() {
         for (int i = 0; i < 8; i++) {
-            vvvf[i].setVolume(volumes[i]);
-            if (i == active && pitch > 0.05F)
-                vvvf[i].setPitch(pitch);
+            smoothVolume[i] += (targetVolume[i] - smoothVolume[i]) * VOLUME_RAMP;
+            smoothPitch[i] += (targetPitch[i] - smoothPitch[i]) * PITCH_RAMP;
+            vvvf[i].setVolume(smoothVolume[i]);
+            vvvf[i].setPitch(smoothPitch[i]);
+        }
+        for (int i = 0; i < 2; i++) {
+            motorSmooth[i] += (motorTarget[i] - motorSmooth[i]) * VOLUME_RAMP;
+            motorPitchSmooth[i] += (motorPitchTarget[i] - motorPitchSmooth[i]) * VOLUME_RAMP;
+            motor[i].setVolume(motorSmooth[i]);
+            motor[i].setPitch(motorPitchSmooth[i]);
         }
     }
 
