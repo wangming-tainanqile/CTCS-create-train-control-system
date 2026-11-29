@@ -6,7 +6,6 @@ import com.cstc.train.TrainProfile;
 import com.cstc.train.TrainProfileStore;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
-import com.simibubi.create.content.trains.station.GlobalStation;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -67,7 +66,7 @@ public class TrainComputerBlock extends HorizontalDirectionalBlock {
     public InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
                                             Player player, BlockHitResult hit) {
         if (!level.isClientSide && player instanceof ServerPlayer serverPlayer) {
-            UUID trainId = findTrainAtStation(level, pos);
+            UUID trainId = DisplayBlockEntity.findTrainForDisplay(level, pos, player);
             if (trainId == null) {
                 player.displayClientMessage(
                         Component.translatable("chat.cstc.no_train_at_station"), true);
@@ -85,26 +84,6 @@ public class TrainComputerBlock extends HorizontalDirectionalBlock {
                             profile.priority));
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
-    }
-
-    private static UUID findTrainAtStation(Level level, BlockPos pos) {
-        if (Create.RAILWAYS == null || Create.RAILWAYS.trains == null)
-            return null;
-        UUID best = null;
-        double bestDistance = 32.0 * 32.0;
-        for (Train train : Create.RAILWAYS.trains.values()) {
-            if (train.derailed || train.id == null)
-                continue;
-            GlobalStation station = train.getCurrentStation();
-            if (station == null || station.getBlockEntityPos() == null)
-                continue;
-            double distance = pos.distSqr(station.getBlockEntityPos());
-            if (distance < bestDistance) {
-                bestDistance = distance;
-                best = train.id;
-            }
-        }
-        return best;
     }
 
     private static String trainName(UUID id) {

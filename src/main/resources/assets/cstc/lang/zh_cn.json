@@ -31,7 +31,7 @@
   "gui.cstc.next_station": "下一车站是：%s",
   "gui.cstc.track_remaining": "轨道剩余：%s 米",
   "gui.cstc.atp_approaching_station": "ATP 接近车站，注意减速",
-  "chat.cstc.no_train_at_station": "附近车站没有列车，设备未连接",
+  "chat.cstc.no_train_at_station": "附近 64 格内没有列车，设备未连接",
   "cstc.subtitle.diesel_start": "内燃机起步声",
   "cstc.subtitle.electric_start": "电机起步声",
   "cstc.subtitle.diesel_loop": "内燃机运行声",

@@ -167,8 +167,35 @@ public class DisplayBlockEntity extends BlockEntity {
      */
     @javax.annotation.Nullable
     public static UUID findTrainForDisplay(Level level, BlockPos pos) {
+        return findTrainForDisplay(level, pos, null);
+    }
+
+    /**
+     * Picks the train a block should bind to.
+     *
+     * <p>Order matters, because "which train is this" is genuinely ambiguous once
+     * more than one is around:
+     * <ol>
+     *   <li>the train the player is riding or standing on - always what they mean;</li>
+     *   <li>a train parked at a station within 32 blocks;</li>
+     *   <li>the closest carriage within 64 blocks, moving or not.</li>
+     * </ol>
+     * Step 3 is what makes a computer next to a running or stabled train work at
+     * all; the old code only ever looked at {@link Train#getCurrentStation()},
+     * which is null unless the train is actually dwelling at a stop.
+     */
+    @javax.annotation.Nullable
+    public static UUID findTrainForDisplay(Level level, BlockPos pos,
+                                           @javax.annotation.Nullable net.minecraft.world.entity.player.Player player) {
         if (Create.RAILWAYS == null || Create.RAILWAYS.trains == null)
             return null;
+
+        if (player != null && player.getVehicle() instanceof CarriageContraptionEntity riding) {
+            Carriage carriage = riding.getCarriage();
+            if (carriage != null && carriage.train != null
+                    && carriage.train.id != null && !carriage.train.derailed)
+                return carriage.train.id;
+        }
 
         UUID atStation = null;
         double stationBest = 32.0 * 32.0;
@@ -188,24 +215,53 @@ public class DisplayBlockEntity extends BlockEntity {
             return atStation;
 
         UUID nearest = null;
-        double nearestBest = 48.0 * 48.0;
+        double nearestBest = 64.0 * 64.0;
         for (Train train : Create.RAILWAYS.trains.values()) {
             if (train == null || train.derailed || train.id == null || train.carriages == null)
                 continue;
             for (Carriage carriage : train.carriages) {
                 if (carriage == null)
                     continue;
+                double distance = Double.MAX_VALUE;
                 CarriageContraptionEntity entity = carriage.anyAvailableEntity();
-                if (entity == null || entity.level() != level)
-                    continue;
-                double distance = entity.blockPosition().distSqr(pos);
+                if (entity != null && entity.level() == level) {
+                    distance = entity.blockPosition().distSqr(pos);
+                } else if (train.graph != null && carriage.getLeadingPoint() != null) {
+                    // Servers may not have the contraption entity loaded; fall back to
+                    // the carriage's position on the track graph.
+                    distance = net.minecraft.world.phys.Vec3.atCenterOf(pos)
+                            .distanceToSqr(carriage.getLeadingPoint().getPosition(train.graph));
+                }
                 if (distance < nearestBest) {
                     nearestBest = distance;
                     nearest = train.id;
                 }
             }
         }
-        return nearest;
+        if (nearest != null)
+            return nearest;
+
+        // Last resort: exactly one train exists in this world and it is not absurdly
+        // far away. Without this, a single-train test world reports "no train" even
+        // when the train is plainly visible a couple of chunks off.
+        Train only = null;
+        for (Train train : Create.RAILWAYS.trains.values()) {
+            if (train == null || train.derailed || train.id == null)
+                continue;
+            if (only != null)
+                return null;
+            only = train;
+        }
+        if (only == null)
+            return null;
+        if (only.carriages != null && !only.carriages.isEmpty()) {
+            Carriage first = only.carriages.get(0);
+            CarriageContraptionEntity entity = first == null ? null : first.anyAvailableEntity();
+            if (entity != null && entity.level() == level
+                    && entity.blockPosition().distSqr(pos) > 256.0 * 256.0)
+                return null;
+        }
+        return only.id;
     }
 
     // ---------------------------------------------------------------- persistence

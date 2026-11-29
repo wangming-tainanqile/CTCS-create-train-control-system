@@ -31,7 +31,7 @@
   "gui.cstc.next_station": "Next station: %s",
   "gui.cstc.track_remaining": "Track remaining: %s m",
   "gui.cstc.atp_approaching_station": "ATP approaching station - prepare to slow down",
-  "chat.cstc.no_train_at_station": "No train at a nearby station - device is not connected",
+  "chat.cstc.no_train_at_station": "No train within 64 blocks - device not connected",
   "cstc.subtitle.diesel_start": "Diesel engine starts",
   "cstc.subtitle.electric_start": "Electric motor spools up",
   "cstc.subtitle.diesel_loop": "Diesel engine running",

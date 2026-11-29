@@ -82,7 +82,7 @@ public class StationDisplayBlock extends HorizontalDirectionalBlock implements E
     public InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
                                             Player player, BlockHitResult hit) {
         if (!level.isClientSide) {
-            UUID trainId = DisplayBlockEntity.findTrainForDisplay(level, pos);
+            UUID trainId = DisplayBlockEntity.findTrainForDisplay(level, pos, player);
             if (trainId == null) {
                 player.displayClientMessage(Component.translatable("chat.cstc.no_train_at_station"), true);
                 return InteractionResult.CONSUME;
