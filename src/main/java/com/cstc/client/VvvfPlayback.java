@@ -74,16 +74,16 @@ public final class VvvfPlayback {
         if (single != null) single.stopSound();
     }
 
-    public void update() {
+    public void update(float speedKmh) {
         // NOTE: do NOT check entity.isRemoved() here. Client-side rendered
         // carriage entities can report removed transiently, which previously
         // called stopPlayback() every frame and left the train completely silent.
         if (ended)
             return;
         double x = entity.getX(), y = entity.getY(), z = entity.getZ();
-        float speedKmh = 0F;
-        if (entity.getCarriage() != null && entity.getCarriage().train != null)
-            speedKmh = (float) Math.abs(entity.getCarriage().train.speed) * 72F;
+        // Speed is supplied by TrainAudioTicker from client-side position deltas.
+        // Carriage.train is null on the client (Create.RAILWAYS.trains is server
+        // only), so reading it here always produced 0 km/h and total silence.
 
         if (!layered) {
             if (single != null) {
@@ -106,7 +106,7 @@ public final class VvvfPlayback {
             return;
         }
 
-        float atten = Math.min(1.0F, Math.max(sf / 50.0F * -1.0F + 1.8F, 0.1F));
+        float atten = 1.0F - Math.min(0.30F, sf / 400.0F);
         float motorVolume = MASTER_VOLUME * Math.min(1.0F, Math.max((sf - 8.0F) / 8.0F, 0.0F)) * atten * 0.8F;
         float vvvfVolume = MASTER_VOLUME * Math.min(1.0F, sf / 6.0F) * atten * 0.7F;
 

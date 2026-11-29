@@ -1,0 +1,182 @@
+package com.cstc.client;
+
+import com.cstc.CSTCMod;
+import com.cstc.train.TrainExtrasState;
+import com.cstc.train.TrainProfile;
+import com.cstc.train.TrainProfileStore;
+import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.world.entity.Entity;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Drives CTCS traction sounds independently of Create's CarriageSounds mixin.
+ *
+ * <p>Two problems made the old mixin-based approach silent in practice:
+ * <ol>
+ *   <li>It only played for {@code player.getVehicle() == carriage}, which never
+ *       matches when the player stands on a carriage instead of riding it.</li>
+ *   <li>Read speed from {@code carriage.train.speed}, but on the client
+ *       {@code Carriage.train} is null - the railway manager is server-side.</li>
+ * </ol>
+ *
+ * <p>This ticker instead watches client-rendered carriage entities, picks the
+ * nearest carriage per train (ridden one wins), derives speed from its
+ * per-tick displacement, and keeps exactly one sound group per train.
+ */
+@EventBusSubscriber(value = Dist.CLIENT, bus = EventBusSubscriber.Bus.GAME, modid = CSTCMod.MODID)
+public final class TrainAudioTicker {
+
+    /** Maximum distance from the player at which a train still makes our sound. */
+    private static final double MAX_DIST_SQ = 64.0 * 64.0;
+
+    private static final Map<UUID, VvvfPlayback> PLAYBACKS = new HashMap<>();
+    private static final Map<UUID, String> SOUND_KEYS = new HashMap<>();
+    private static final Map<UUID, PosSample> LAST_POS = new HashMap<>();
+    private static final Map<UUID, Float> SMOOTH_SPEED = new HashMap<>();
+    private static final Set<UUID> SPEED_REPORTED = new HashSet<>();
+
+    private TrainAudioTicker() {
+    }
+
+    @SubscribeEvent
+    public static void onClientTick(ClientTickEvent.Post event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.level instanceof ClientLevel level) || mc.player == null) {
+            stopAll();
+            return;
+        }
+
+        // Pick one representative carriage per train: the one the player rides,
+        // otherwise the closest one within earshot.
+        Entity vehicle = mc.player.getVehicle();
+        Map<UUID, CarriageContraptionEntity> chosen = new HashMap<>();
+        Map<UUID, Double> chosenDist = new HashMap<>();
+        for (Entity entity : level.entitiesForRendering()) {
+            if (!(entity instanceof CarriageContraptionEntity carriage) || carriage.trainId == null)
+                continue;
+            double dist = vehicle == carriage ? -1D : carriage.distanceToSqr(mc.player);
+            UUID id = carriage.trainId;
+            Double previous = chosenDist.get(id);
+            if (previous == null || dist < previous) {
+                chosen.put(id, carriage);
+                chosenDist.put(id, dist);
+            }
+        }
+
+        Set<UUID> audible = new HashSet<>();
+        for (Map.Entry<UUID, CarriageContraptionEntity> entry : chosen.entrySet()) {
+            UUID id = entry.getKey();
+            CarriageContraptionEntity carriage = entry.getValue();
+            if (chosenDist.get(id) > MAX_DIST_SQ || carriage.isRemoved())
+                continue;
+            audible.add(id);
+
+            // Single-player reads the local profile store; on a dedicated server
+            // fall back to the packet-mirrored entry.
+            TrainProfile local = TrainProfileStore.get(id);
+            TrainExtrasState.Entry synced = TrainExtrasState.get(id);
+            int runSound = local != null ? local.runSound.ordinal() : synced.runSound();
+            int startSound = local != null ? local.startSound.ordinal() : synced.startSound();
+            String customId = local != null ? local.customSoundId : synced.customSoundId();
+
+            boolean wantVvvf = runSound == 1 || startSound == 2; // ELECTRIC
+            boolean wantPlain = runSound == 2 || runSound == 3 || runSound == 4;
+            if (!wantVvvf && !wantPlain) {
+                stop(id);
+                continue;
+            }
+
+            float speedKmh = sampleSpeed(id, carriage, level);
+
+            String key = runSound + ":" + startSound + ":" + customId;
+            VvvfPlayback playback = PLAYBACKS.get(id);
+            if (playback != null && !key.equals(SOUND_KEYS.get(id))) {
+                stop(id);
+                playback = null;
+            }
+            if (playback == null) {
+                SoundEvent plain = wantVvvf ? null : plainSound(runSound, customId);
+                playback = wantVvvf ? VvvfPlayback.vvvf(carriage) : VvvfPlayback.single(plain, carriage);
+                PLAYBACKS.put(id, playback);
+                SOUND_KEYS.put(id, key);
+                CSTCMod.LOGGER.info("[CTCS] Started {}sound for train {} (run={}, start={})",
+                        wantVvvf ? "VVVF " : "", id, runSound, startSound);
+            }
+            playback.update(speedKmh);
+        }
+
+        for (UUID id : new ArrayList<>(PLAYBACKS.keySet())) {
+            if (!audible.contains(id))
+                stop(id);
+        }
+    }
+
+    /** Blocks/tick -> km/h (1 block/tick = 72 km/h), lightly smoothed. */
+    private static float sampleSpeed(UUID id, CarriageContraptionEntity carriage, ClientLevel level) {
+        long tick = level.getGameTime();
+        PosSample last = LAST_POS.get(id);
+        float instant = 0F;
+        if (last != null && tick - last.tick <= 2 && tick >= last.tick) {
+            double dx = carriage.getX() - last.x;
+            double dz = carriage.getZ() - last.z;
+            instant = (float) Math.sqrt(dx * dx + dz * dz) * 72F;
+        }
+        LAST_POS.put(id, new PosSample(tick, carriage.getX(), carriage.getZ()));
+        float smoothed = SMOOTH_SPEED.getOrDefault(id, 0F) * 0.75F + instant * 0.25F;
+        if (smoothed < 0.05F)
+            smoothed = 0F;
+        SMOOTH_SPEED.put(id, smoothed);
+        // One-shot confirmation that client-side displacement tracking works.
+        if (smoothed > 3F && SPEED_REPORTED.add(id))
+            CSTCMod.LOGGER.info("[CTCS] Audio speed for train {}: {} km/h", id, String.format("%.1f", smoothed));
+        return smoothed;
+    }
+
+    private static SoundEvent plainSound(int runSound, String customId) {
+        return switch (runSound) {
+            case 2 -> CSTCMod.DIESEL_LOOP.get();
+            case 3 -> CSTCMod.STEAM_LOOP.get();
+            case 4 -> {
+                ResourceLocation res = ResourceLocation.tryParse(customId);
+                // A typo'd sound id used to play a missing event => silence.
+                yield res != null && BuiltInRegistries.SOUND_EVENT.containsKey(res)
+                        ? SoundEvent.createVariableRangeEvent(res)
+                        : CSTCMod.ELECTRIC_LOOP.get();
+            }
+            default -> CSTCMod.ELECTRIC_LOOP.get();
+        };
+    }
+
+    private static void stop(UUID id) {
+        VvvfPlayback playback = PLAYBACKS.remove(id);
+        if (playback != null)
+            playback.stopPlayback();
+        SOUND_KEYS.remove(id);
+        LAST_POS.remove(id);
+        SMOOTH_SPEED.remove(id);
+        SPEED_REPORTED.remove(id);
+    }
+
+    private static void stopAll() {
+        for (UUID id : new ArrayList<>(PLAYBACKS.keySet()))
+            stop(id);
+    }
+
+    private record PosSample(long tick, double x, double z) {
+    }
+}

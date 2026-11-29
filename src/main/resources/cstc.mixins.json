@@ -10,7 +10,6 @@
     "CarriageControlMixin"
   ],
   "client": [
-    "client.CarriageSoundsMixin",
     "client.EntityRenderDispatcherMixin"
   ],
   "server": [],
