@@ -67,6 +67,7 @@ public final class CTCSCommand {
             }
         }
         say(player, "§b客户端诊断已推送到聊天栏（声音状态、识别到的列车、车速）。");
+        say(player, "§7刚播放的「到站提示音」是音频自检：听得到=声音系统正常，听不到=检查游戏音量。");
     }
 
     private static void say(ServerPlayer player, String text) {

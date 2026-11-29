@@ -42,8 +42,10 @@ import java.util.UUID;
 @EventBusSubscriber(value = Dist.CLIENT, bus = EventBusSubscriber.Bus.GAME, modid = CSTCMod.MODID)
 public final class TrainAudioTicker {
 
-    /** Maximum distance from the player at which a train still makes our sound. */
+    /** Start playing a train's sound inside this radius. */
     private static final double MAX_DIST_SQ = 64.0 * 64.0;
+    /** Keep playing until this radius (hysteresis: prevents stop/restart flicker). */
+    private static final double STOP_DIST_SQ = 96.0 * 96.0;
 
     private static final Map<UUID, VvvfPlayback> PLAYBACKS = new HashMap<>();
     private static final Map<UUID, String> SOUND_KEYS = new HashMap<>();
@@ -67,6 +69,11 @@ public final class TrainAudioTicker {
         SPEED_REPORTED.clear();
         reportToChat = true;
         reportTicks = 100;
+        // Audible proof that the sound pipeline works at all: if this beep is
+        // missing, the problem is the game's audio/volume settings, not trains.
+        Minecraft.getInstance().getSoundManager().play(
+                net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
+                        CSTCMod.STATION_ALERT.get(), 1.0F, 0.8F));
     }
 
     private static void report(String text) {
@@ -110,7 +117,12 @@ public final class TrainAudioTicker {
         for (Map.Entry<UUID, CarriageContraptionEntity> entry : chosen.entrySet()) {
             UUID id = entry.getKey();
             CarriageContraptionEntity carriage = entry.getValue();
-            if (chosenDist.get(id) > MAX_DIST_SQ || carriage.isRemoved())
+            double distSq = chosenDist.get(id);
+            // Once playing, keep the loop alive out to STOP_DIST_SQ. Also ignore
+            // isRemoved(): Create transiently reports client contraptions as
+            // removed which used to stop and restart the sound every few ticks.
+            if (distSq > MAX_DIST_SQ
+                    && !(PLAYBACKS.containsKey(id) && distSq <= STOP_DIST_SQ))
                 continue;
             audible.add(id);
 
@@ -163,13 +175,16 @@ public final class TrainAudioTicker {
         long tick = level.getGameTime();
         PosSample last = LAST_POS.get(id);
         float instant = 0F;
-        if (last != null && tick - last.tick <= 2 && tick >= last.tick) {
+        // Only compare consecutive ticks of the SAME entity. When Create swaps
+        // the client carriage instance, the position jumps by tens of blocks and
+        // used to produce bogus 450 km/h readings.
+        if (last != null && last.carriage == carriage && tick == last.tick + 1) {
             double dx = carriage.getX() - last.x;
             double dz = carriage.getZ() - last.z;
-            instant = (float) Math.sqrt(dx * dx + dz * dz) * 72F;
+            instant = Math.min(600F, (float) Math.sqrt(dx * dx + dz * dz) * 72F);
         }
-        LAST_POS.put(id, new PosSample(tick, carriage.getX(), carriage.getZ()));
-        float smoothed = SMOOTH_SPEED.getOrDefault(id, 0F) * 0.75F + instant * 0.25F;
+        LAST_POS.put(id, new PosSample(tick, carriage.getX(), carriage.getZ(), carriage));
+        float smoothed = SMOOTH_SPEED.getOrDefault(id, 0F) * 0.85F + instant * 0.15F;
         if (smoothed < 0.05F)
             smoothed = 0F;
         SMOOTH_SPEED.put(id, smoothed);
@@ -209,6 +224,6 @@ public final class TrainAudioTicker {
             stop(id);
     }
 
-    private record PosSample(long tick, double x, double z) {
+    private record PosSample(long tick, double x, double z, CarriageContraptionEntity carriage) {
     }
 }

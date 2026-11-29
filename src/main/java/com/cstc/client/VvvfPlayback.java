@@ -26,6 +26,8 @@ public final class VvvfPlayback {
 
     /** Audible over wheel noise while seated, without drowning the game. */
     private static final float MASTER_VOLUME = 0.55F;
+    /** Quiet inverter hum while the powered train is parked. */
+    private static final float IDLE_VOLUME = MASTER_VOLUME * 0.10F;
 
     private final CarriageContraptionEntity entity;
     private final boolean layered;
@@ -101,8 +103,15 @@ public final class VvvfPlayback {
         for (LoopingPlayback p : motor) if (p != null) p.setLocation(x, y, z);
 
         if (sf <= 0.1F) {
-            for (LoopingPlayback p : vvvf) if (p != null) p.setVolume(0F);
-            for (LoopingPlayback p : motor) if (p != null) p.setVolume(0F);
+            // Parked: keep one quiet inverter layer alive so a powered train is
+            // audibly "on", instead of dropping every channel to zero volume.
+            Arrays.fill(volumes, 0F);
+            volumes[0] = IDLE_VOLUME;
+            for (int i = 0; i < 8; i++) {
+                vvvf[i].setVolume(volumes[i]);
+                vvvf[i].setPitch(1.0F);
+                motor[i % 2].setVolume(0F);
+            }
             return;
         }
 
@@ -141,7 +150,7 @@ public final class VvvfPlayback {
         } else {
             active = 7; pitch = sf / 80.0F; // Sync 1
         }
-        volumes[active] = vvvfVolume;
+        volumes[active] = Math.max(vvvfVolume, IDLE_VOLUME * 0.5F);
         for (int i = 0; i < 8; i++) {
             vvvf[i].setVolume(volumes[i]);
             if (i == active && pitch > 0.05F)
@@ -149,15 +158,28 @@ public final class VvvfPlayback {
         }
     }
 
-    /** A looping instance owned by us; Create cannot overwrite its volume. */
+    /**
+     * A looping instance owned by us; Create cannot overwrite its volume.
+     *
+     * <p>CRITICAL: {@code SoundEngine.play()} silently discards any instance
+     * whose volume is zero unless {@link #canStartSilent()} returns true (the
+     * message is logged at DEBUG level, so it never shows in latest.log). We
+     * therefore start every channel at a tiny non-zero volume AND allow silent
+     * starts; {@link #update(float)} then sets the real volume on the next tick.
+     */
     private static final class LoopingPlayback extends AbstractTickableSoundInstance {
         LoopingPlayback(SoundEvent sound) {
             super(sound, SoundSource.NEUTRAL, SoundInstance.createUnseededRandom());
             this.looping = true;
             this.delay = 0;
             this.attenuation = Attenuation.NONE;
-            this.volume = 0F;
+            this.volume = 0.001F;
             this.pitch = 1.0F;
+        }
+
+        @Override
+        public boolean canStartSilent() {
+            return true;
         }
 
         void setLocation(double x, double y, double z) {
