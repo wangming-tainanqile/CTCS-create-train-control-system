@@ -39,6 +39,12 @@ public class TrainProfile {
      * exactly one train always gives way.
      */
     public int priority = 5;
+    /**
+     * Whether an ATP module was detected on this train. Persisted because the
+     * live scan relies on Create's weak entity refs, which go null whenever a
+     * carriage is unloaded outside the player's loaded chunks.
+     */
+    public boolean atpInstalled = false;
 
     public static final int DEFAULT_PRIORITY = 5;
 
@@ -65,7 +71,9 @@ public class TrainProfile {
     }
 
     public TrainProfile copy() {
-        return new TrainProfile(acceleration, maxSpeedKmh, startSound, runSound, customSoundId, priority);
+        TrainProfile c = new TrainProfile(acceleration, maxSpeedKmh, startSound, runSound, customSoundId, priority);
+        c.atpInstalled = this.atpInstalled;
+        return c;
     }
 
     /** Convert km/h to Create's internal speed unit (blocks/tick). */

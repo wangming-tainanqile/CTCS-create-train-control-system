@@ -37,6 +37,13 @@ public final class CSTCConfig {
     public static int atpMaxHoldTicks = 200;
     /** When true, a slower train asked to give way steers RIGHT into the next siding. */
     public static boolean passingSidingEnabled = true;
+    /**
+     * Let trains carrying an ATP module ignore Create's vanilla signal red light.
+     * Create treats a whole connected rail graph as one block, so a single graph
+     * with multiple trains turns every entry signal red even when nothing is
+     * physically ahead. ATP trains use our own per-train spacing instead.
+     */
+    public static boolean atpIgnoreVanillaSignals = true;
     public static boolean debugLogging = false;
 
     private static final Path FILE = FMLPaths.CONFIGDIR.get().resolve("cstc.json");
@@ -62,6 +69,7 @@ public final class CSTCConfig {
             atpHoldReleaseTicks = (int) getDouble(o, "atpHoldReleaseTicks", atpHoldReleaseTicks);
             atpMaxHoldTicks = (int) getDouble(o, "atpMaxHoldTicks", atpMaxHoldTicks);
             passingSidingEnabled = getBool(o, "passingSidingEnabled", passingSidingEnabled);
+            atpIgnoreVanillaSignals = getBool(o, "atpIgnoreVanillaSignals", atpIgnoreVanillaSignals);
             debugLogging = getBool(o, "debugLogging", debugLogging);
         } catch (Exception e) {
             CSTCMod.LOGGER.error("[CTCS] Failed to load config", e);
@@ -82,6 +90,7 @@ public final class CSTCConfig {
             o.addProperty("atpHoldReleaseTicks", atpHoldReleaseTicks);
             o.addProperty("atpMaxHoldTicks", atpMaxHoldTicks);
             o.addProperty("passingSidingEnabled", passingSidingEnabled);
+            o.addProperty("atpIgnoreVanillaSignals", atpIgnoreVanillaSignals);
             o.addProperty("debugLogging", debugLogging);
             Files.createDirectories(FILE.getParent());
             Files.writeString(FILE, o.toString(), StandardCharsets.UTF_8);
