@@ -8,6 +8,7 @@ import com.cstc.train.TrainProfile;
 import com.cstc.train.TrainProfileStore;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
+import com.simibubi.create.content.trains.signal.SignalEdgeGroup;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -63,6 +64,44 @@ public final class CTCSCommand {
                         atp ? "§a已装" : "§c未装"));
             }
         }
+        // Live signal-block occupancy. The saved "SignalBlocks" NBT is only a
+        // historical snapshot; Create clears and rebuilds group.trains every tick.
+        // Printing the LIVE sets is the only way to tell a real ghost occupancy
+        // (a train that no longer has entities but still sits in a group) from a
+        // harmless stale save record.
+        if (Create.RAILWAYS.signalEdgeGroups != null) {
+            say(player, "§b[CTCS] 实时信号块占用（CRN 旅行地图红灯的来源）:");
+            int redGroups = 0;
+            for (SignalEdgeGroup group : Create.RAILWAYS.signalEdgeGroups.values()) {
+                if (group.trains == null || group.trains.isEmpty())
+                    continue;
+                StringBuilder names = new StringBuilder();
+                for (Train t : group.trains) {
+                    String n = t.name != null ? t.name.getString() : t.id.toString().substring(0, 8);
+                    int entities = 0;
+                    if (t.carriages != null) {
+                        for (var c : t.carriages)
+                            if (c.anyAvailableEntity() != null)
+                                entities++;
+                    }
+                    String tag = t.derailed ? "§c脱轨" : (entities == 0 ? "§c幽灵" : entities + "节");
+                    names.append(n).append("(").append(tag).append("§7) ");
+                }
+                // Create turns a block red when >1 train occupies it, OR when a
+                // traversal was reserved by another signal (group.reserved).
+                boolean multi = group.trains.size() > 1;
+                boolean reserved = group.reserved != null;
+                String marker = (multi || reserved) ? "§c[红灯]" : "§a[单车]";
+                if (multi || reserved)
+                    redGroups++;
+                String res = reserved ? " 预留=" + group.reserved.id.toString().substring(0, 8) : "";
+                say(player, String.format("§7  块 %s %s: %s%s",
+                        group.id.toString().substring(0, 8), marker, names.toString(), res));
+            }
+            if (redGroups == 0)
+                say(player, "§a  当前没有其他列车占用或预留信号块。");
+        }
+
         say(player, "§b客户端诊断已推送到聊天栏（声音状态、识别到的列车、车速）。");
         say(player, "§7刚播放的「到站提示音」是音频自检：听得到=声音系统正常，听不到=检查游戏音量。");
     }
