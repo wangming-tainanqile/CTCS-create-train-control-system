@@ -60,6 +60,8 @@ public final class VvvfPlayback {
     private boolean ended;
     /** First update snaps to target instead of sliding up from pitch 1.0. */
     private boolean rampPrimed;
+    /** Smooth distance-based loudness from TrainAudioTicker (0..1). */
+    private float distanceGain = 1F;
 
     private VvvfPlayback(CarriageContraptionEntity entity, boolean layered, SoundEvent plain) {
         this.entity = entity;
@@ -100,12 +102,13 @@ public final class VvvfPlayback {
         if (single != null) single.stopSound();
     }
 
-    public void update(float speedKmh) {
+    public void update(float speedKmh, float distanceGain) {
         // NOTE: do NOT check entity.isRemoved() here. Client-side rendered
         // carriage entities can report removed transiently, which previously
         // called stopPlayback() every frame and left the train completely silent.
         if (ended)
             return;
+        this.distanceGain = Math.max(0F, Math.min(1F, distanceGain));
         double x = entity.getX(), y = entity.getY(), z = entity.getZ();
         // Speed comes from TrainAudioTicker, which prefers the server's
         // authoritative reading. Carriage.train is null on the client
@@ -116,7 +119,7 @@ public final class VvvfPlayback {
                 single.setLocation(x, y, z);
                 // Diesel / steam / custom loops must go quiet when the train is
                 // parked. A constant full-volume loop was audible everywhere.
-                single.setVolume(MASTER_VOLUME * Math.min(1.0F, speedKmh / 8.0F));
+                single.setVolume(MASTER_VOLUME * Math.min(1.0F, speedKmh / 8.0F) * distanceGain);
             }
             return;
         }
@@ -130,7 +133,7 @@ public final class VvvfPlayback {
             // Parked: keep one quiet inverter layer alive so a powered train is
             // audibly "on", instead of dropping every channel to zero volume.
             Arrays.fill(targetVolume, 0F);
-            targetVolume[0] = IDLE_VOLUME;
+            targetVolume[0] = IDLE_VOLUME * distanceGain;
             Arrays.fill(targetPitch, 1F);
             Arrays.fill(motorTarget, 0F);
             Arrays.fill(motorPitchTarget, 1F);
@@ -174,7 +177,8 @@ public final class VvvfPlayback {
         } else {
             active = 7;
         }
-        targetVolume[active] = Math.max(vvvfVolume, IDLE_VOLUME * 0.5F);
+        targetVolume[active] = Math.max(vvvfVolume, IDLE_VOLUME * 0.5F) * distanceGain;
+        motorTarget[sf < 32F ? 0 : 1] = motorTarget[sf < 32F ? 0 : 1] * distanceGain;
 
         applyRamp();
     }

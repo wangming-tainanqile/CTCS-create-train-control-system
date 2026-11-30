@@ -149,51 +149,57 @@ BANDS = [
 def build_vvvf(idx, mod_index, f0):
     raw = pwm_line(f0, pulse_count=PULSES, mod_index=mod_index)
 
-    # Keep the switching band, but no 2.6x modem-style high-frequency lift.
-    body = lowpass(raw, 9500.0, order=1)
+    # The PWM switching band is what reads as "electronic". Roll it off hard
+    # above ~5 kHz and CUT (not lift) the 1.6-6.8 kHz region: the old 1.3x lift
+    # plus a 9.5 kHz ceiling left a bright square-wave whine sitting on top of
+    # everything. What remains is the low-order switching tone, enough to
+    # convey an inverter without sounding like a synthesiser.
+    body = lowpass(raw, 4200.0, order=2)
     body = highpass(body, 45.0, order=1)
-    body = emphasise(body, 1600.0, 6800.0, 1.30)
+    body = emphasise(body, 1600.0, 6800.0, 0.60)
     body /= np.max(np.abs(body)) + 1e-9
 
-    # Clean motor slot harmonics. These carry the audible pitch under the
-    # switching whine and are what make it read as a motor, not as noise.
-    slot = (0.18 * np.sin(2 * np.pi * hz(f0 * 6) * T)
-            + 0.09 * np.sin(2 * np.pi * hz(f0 * 12) * T + 1.1))
+    # Motor slot harmonics are now the MAIN voice. These low, pitched partials
+    # are what make the ear hear a heavy traction motor rather than a buzzer.
+    slot = (0.42 * np.sin(2 * np.pi * hz(f0 * 6) * T)
+            + 0.24 * np.sin(2 * np.pi * hz(f0 * 12) * T + 1.1)
+            + 0.11 * np.sin(2 * np.pi * hz(f0 * 3) * T + 0.6))
 
-    # Narrow gear whine tracking the drive frequency - quiet on purpose.
-    whine = min(7200.0, max(1800.0, f0 * 40.0))
-    gear = (0.030 + 0.004 * idx) * band_noise(100 + idx, whine * 0.95, whine * 1.05, edge=0.3)
+    # Gear whine is present but quiet - a trace, not a layer of its own.
+    whine = min(6200.0, max(1600.0, f0 * 40.0))
+    gear = (0.016 + 0.002 * idx) * band_noise(100 + idx, whine * 0.95, whine * 1.05, edge=0.3)
     gear *= 0.8 + 0.2 * np.sin(2 * np.pi * hz(2.0) * T)
 
-    # Mechanical floor: rail rumble and a little broadband air/fan noise.
-    rumble = 0.14 * band_noise(200 + idx, 30.0, 95.0, tilt=0.6)
-    floor = (0.05 + 0.004 * idx) * band_noise(300 + idx, 150.0, 5500.0, tilt=0.8)
+    # Mechanical floor: rail rumble and broadband air. Raised so the sound has
+    # body and masks the pure switching tone.
+    rumble = 0.24 * band_noise(200 + idx, 30.0, 130.0, tilt=0.6)
+    floor = (0.09 + 0.005 * idx) * band_noise(300 + idx, 150.0, 4200.0, tilt=0.9)
 
-    sig = 0.95 * body + slot + gear + rumble + floor
+    sig = 0.42 * body + slot + gear + rumble + floor
 
     # Slow breathing keeps it from sounding like a frozen sample.
     sig *= 1.0 + 0.04 * np.sin(2 * np.pi * hz(0.5) * T + idx) \
         + 0.02 * np.sin(2 * np.pi * hz(1.5) * T + idx * 2)
 
-    sig = np.tanh(sig * 1.05)
+    sig = np.tanh(sig * 1.08)
     return sig / (np.max(np.abs(sig)) + 1e-9)
 
 
 def build_motor(idx, f0, pulses, cutoff):
-    """Traction motor: mechanical hum first, switching band second."""
-    body = lowpass(pwm_line(f0, pulse_count=pulses, mod_index=0.9), cutoff)
+    """Traction motor: mechanical hum dominates; switching band is a quiet underlayer."""
+    body = lowpass(pwm_line(f0, pulse_count=pulses, mod_index=0.9), min(cutoff, 3200.0), order=2)
     body = highpass(body, 40.0)
     body /= np.max(np.abs(body)) + 1e-9
-    hum = (0.42 * np.sin(2 * np.pi * hz(f0) * T)
-           + 0.20 * np.sin(2 * np.pi * hz(f0 * 2) * T + 0.4)
-           + 0.10 * np.sin(2 * np.pi * hz(f0 * 3) * T + 1.2))
-    whine = min(7000.0, max(1600.0, f0 * 40.0))
-    gear = 0.06 * band_noise(400 + idx, whine * 0.95, whine * 1.05, edge=0.3)
-    floor = 0.05 * band_noise(500 + idx, 90.0, 4200.0, tilt=0.8)
-    rumble = 0.13 * band_noise(600 + idx, 26.0, 90.0, tilt=0.5)
-    sig = 0.60 * body + hum + gear + floor + rumble
+    hum = (0.55 * np.sin(2 * np.pi * hz(f0) * T)
+           + 0.28 * np.sin(2 * np.pi * hz(f0 * 2) * T + 0.4)
+           + 0.14 * np.sin(2 * np.pi * hz(f0 * 3) * T + 1.2))
+    whine = min(5600.0, max(1600.0, f0 * 40.0))
+    gear = 0.028 * band_noise(400 + idx, whine * 0.95, whine * 1.05, edge=0.3)
+    floor = 0.07 * band_noise(500 + idx, 90.0, 3600.0, tilt=0.9)
+    rumble = 0.20 * band_noise(600 + idx, 26.0, 110.0, tilt=0.5)
+    sig = 0.30 * body + hum + gear + floor + rumble
     sig *= 1.0 + 0.03 * np.sin(2 * np.pi * hz(0.5) * T + idx)
-    sig = np.tanh(sig * 1.05)
+    sig = np.tanh(sig * 1.08)
     return sig / (np.max(np.abs(sig)) + 1e-9)
 
 

@@ -43,10 +43,14 @@ import java.util.UUID;
 @EventBusSubscriber(value = Dist.CLIENT, bus = EventBusSubscriber.Bus.GAME, modid = CSTCMod.MODID)
 public final class TrainAudioTicker {
 
-    /** Start playing a train's sound inside this radius. */
-    private static final double MAX_DIST_SQ = 64.0 * 64.0;
-    /** Keep playing until this radius (hysteresis: prevents stop/restart flicker). */
-    private static final double STOP_DIST_SQ = 96.0 * 96.0;
+    /**
+     * Distance fade band. Full volume inside NEAR_DIST, smoothly down to silence
+     * at FAR_DIST, then stop. Replaces the old hard 64/96 m gate, which simply
+     * cut the sound off and read as "volume drops all of a sudden".
+     */
+    private static final double NEAR_DIST = 12.0;
+    private static final double FAR_DIST = 96.0;
+    private static final double STOP_DIST_SQ = FAR_DIST * FAR_DIST;
 
     private static final Map<UUID, VvvfPlayback> PLAYBACKS = new HashMap<>();
     private static final Map<UUID, String> SOUND_KEYS = new HashMap<>();
@@ -119,13 +123,16 @@ public final class TrainAudioTicker {
             UUID id = entry.getKey();
             CarriageContraptionEntity carriage = entry.getValue();
             double distSq = chosenDist.get(id);
-            // Once playing, keep the loop alive out to STOP_DIST_SQ. Also ignore
-            // isRemoved(): Create transiently reports client contraptions as
-            // removed which used to stop and restart the sound every few ticks.
-            if (distSq > MAX_DIST_SQ
-                    && !(PLAYBACKS.containsKey(id) && distSq <= STOP_DIST_SQ))
+            // Stop only past FAR_DIST, where the smooth gain has already reached
+            // 0 - so the sound is silent by the time it is removed (no click).
+            // isRemoved() is ignored: Create transiently reports client
+            // contraptions as removed, which used to stop/restart sound every few ticks.
+            if (distSq > STOP_DIST_SQ)
                 continue;
             audible.add(id);
+            // Smooth 0..1 distance gain: full inside NEAR_DIST, eased to 0 at
+            // FAR_DIST. Ridden trains (dist == -1) stay at full volume.
+            float distanceGain = distanceGain(distSq);
 
             // Single-player reads the local profile store; on a dedicated server
             // fall back to the packet-mirrored entry.
@@ -162,7 +169,7 @@ public final class TrainAudioTicker {
                 report(String.format("§a[CTCS] 已启动%s音效：列车 %s（运行音=%d，起步音=%d）",
                         wantVvvf ? "VVVF " : "", id, runSound, startSound));
             }
-            playback.update(speedKmh);
+            playback.update(speedKmh, distanceGain);
         }
 
         for (UUID id : new ArrayList<>(PLAYBACKS.keySet())) {
@@ -210,6 +217,23 @@ public final class TrainAudioTicker {
             report(String.format("§7[CTCS] 车速检测：列车 %s，%.1f km/h（来源：%s）",
                     id, smoothed, authoritative ? "服务端" : "客户端位移"));
         return smoothed;
+    }
+
+    /**
+     * Smooth distance loudness. Uses a cosine ease so the transition is gentle
+     * at both ends (no audible "step" when crossing the near threshold).
+     * A ridden carriage reports distSq == -1 and is always full volume.
+     */
+    private static float distanceGain(double distSq) {
+        if (distSq < 0D)
+            return 1F;
+        double dist = Math.sqrt(distSq);
+        if (dist <= NEAR_DIST)
+            return 1F;
+        if (dist >= FAR_DIST)
+            return 0F;
+        double t = (dist - NEAR_DIST) / (FAR_DIST - NEAR_DIST);
+        return (float) (0.5 + 0.5 * Math.cos(Math.PI * t));
     }
 
     private static SoundEvent plainSound(int runSound, String customId) {
