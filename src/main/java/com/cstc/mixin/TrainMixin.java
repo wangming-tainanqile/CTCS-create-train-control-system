@@ -1,7 +1,9 @@
 package com.cstc.mixin;
 
 import com.cstc.CSTCMod;
+import com.cstc.config.CSTCConfig;
 import com.cstc.train.AtpController;
+import com.cstc.train.TrainModules;
 import com.cstc.train.TrainProfile;
 import com.cstc.train.TrainProfileStore;
 import com.cstc.train.TrainStateTracker;
@@ -101,6 +103,46 @@ public abstract class TrainMixin {
             AtpController.tick(level, train, train.currentlyBackwards);
         } catch (Throwable t) {
             cstc_reportOnce("ATP (manual driving)", t);
+        }
+    }
+
+    /**
+     * ATP module implies an automated train, and an automated train does not
+     * need a human-style conductor.
+     *
+     * <p>Create 6 refuses to dispatch a scheduled train unless a conductor is
+     * aboard: {@code DestinationInstruction.start()} returns null after calling
+     * {@code status.missingConductor()}, and {@code Navigation.startNavigation()}
+     * refuses a path whose direction has no conductor. Both failures are silent -
+     * the train keeps {@code speed = 0, destination = null, state = PRE_TRANSIT}
+     * forever, which looks exactly like "the train is just dead". Players are
+     * explicitly skipped by {@code CarriageContraptionEntity.checkConductors()},
+     * so sitting in the cab does not help either.
+     *
+     * <p>With this bypass an ATP-equipped train reports itself as conducted, so
+     * Create's own schedule engine dispatches it normally while our controller
+     * still enforces spacing. Works in both directions, so a route that starts
+     * behind the train can pull out too.
+     */
+    @Inject(method = "hasForwardConductor", at = @At("HEAD"), cancellable = true)
+    private void cstc_atpFrontConductor(CallbackInfoReturnable<Boolean> cir) {
+        if (cstc_actsAsConductor((Train) (Object) this))
+            cir.setReturnValue(true);
+    }
+
+    @Inject(method = "hasBackwardConductor", at = @At("HEAD"), cancellable = true)
+    private void cstc_atpBackConductor(CallbackInfoReturnable<Boolean> cir) {
+        if (cstc_actsAsConductor((Train) (Object) this))
+            cir.setReturnValue(true);
+    }
+
+    private static boolean cstc_actsAsConductor(Train train) {
+        try {
+            return CSTCConfig.atpEnabled && CSTCConfig.atpActsAsConductor
+                    && TrainModules.cachedHasAtp(train);
+        } catch (Throwable t) {
+            // Never let a linkage failure break Create's own dispatch path.
+            return false;
         }
     }
 

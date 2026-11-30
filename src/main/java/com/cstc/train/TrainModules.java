@@ -32,6 +32,18 @@ public final class TrainModules {
     }
 
     /**
+     * Cache-only variant for hot paths (the conductor check runs every tick for
+     * every train). Reading the cache avoids re-walking the contraption palette,
+     * which {@link #hasAtp(Train)} does on every call.
+     */
+    public static boolean cachedHasAtp(Train train) {
+        if (train == null || train.id == null)
+            return false;
+        TrainProfile profile = TrainProfileStore.get(train.id);
+        return profile != null && profile.atpInstalled;
+    }
+
+    /**
      * Level-free variant for callers with no world context (e.g. signal mixins
      * that run before the ATP tick refreshes the profile cache). Scans the
      * persistent NBT directly and also keeps the cache in sync.

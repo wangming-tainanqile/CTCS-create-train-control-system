@@ -51,6 +51,15 @@ public final class CSTCConfig {
      * coordinate. ATP's job here is train-to-train spacing, not end-of-line.
      */
     public static boolean atpBrakeForLineEnd = false;
+    /**
+     * Treat an ATP-equipped train as having a conductor.
+     *
+     * <p>Create 6 will not dispatch a scheduled train without one, and it does
+     * not count players sitting in the cab. Without this an automated train just
+     * sits at PRE_TRANSIT forever with no destination and no error. Since the ATP
+     * module is what makes a train automated, this is the same gate.
+     */
+    public static boolean atpActsAsConductor = true;
     public static boolean debugLogging = false;
 
     private static final Path FILE = FMLPaths.CONFIGDIR.get().resolve("cstc.json");
@@ -78,6 +87,7 @@ public final class CSTCConfig {
             passingSidingEnabled = getBool(o, "passingSidingEnabled", passingSidingEnabled);
             atpIgnoreVanillaSignals = getBool(o, "atpIgnoreVanillaSignals", atpIgnoreVanillaSignals);
             atpBrakeForLineEnd = getBool(o, "atpBrakeForLineEnd", atpBrakeForLineEnd);
+            atpActsAsConductor = getBool(o, "atpActsAsConductor", atpActsAsConductor);
             debugLogging = getBool(o, "debugLogging", debugLogging);
         } catch (Exception e) {
             CSTCMod.LOGGER.error("[CTCS] Failed to load config", e);
@@ -100,6 +110,7 @@ public final class CSTCConfig {
             o.addProperty("passingSidingEnabled", passingSidingEnabled);
             o.addProperty("atpIgnoreVanillaSignals", atpIgnoreVanillaSignals);
             o.addProperty("atpBrakeForLineEnd", atpBrakeForLineEnd);
+            o.addProperty("atpActsAsConductor", atpActsAsConductor);
             o.addProperty("debugLogging", debugLogging);
             Files.createDirectories(FILE.getParent());
             Files.writeString(FILE, o.toString(), StandardCharsets.UTF_8);

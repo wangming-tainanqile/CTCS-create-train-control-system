@@ -31,7 +31,39 @@ public final class CTCSCommand {
                     ServerPlayer player = ctx.getSource().getPlayerOrException();
                     fix(player);
                     return 1;
+                }))
+                .then(Commands.literal("reattach").executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    reattach(player);
+                    return 1;
                 })));
+    }
+
+    /**
+     * Re-binds trains that lost their track graph (Create freezes them completely:
+     * no schedule, no navigation, no signal registration, but their carriages are
+     * still physically on the rails and other trains collide with them).
+     */
+    private static void reattach(ServerPlayer player) {
+        if (Create.RAILWAYS == null || Create.RAILWAYS.trains == null) {
+            say(player, "§e服务端当前没有列车。");
+            return;
+        }
+        say(player, "§b[CTCS] 尝试把脱离轨道图的列车重新挂轨：");
+        int fixed = 0;
+        for (Train train : Create.RAILWAYS.trains.values()) {
+            if (train.graph != null)
+                continue;
+            String name = train.name != null ? train.name.getString() : train.id.toString().substring(0, 8);
+            var result = com.cstc.train.TrainGraphRepair.reattach(train);
+            say(player, (result.ok() ? "§a  ✓ " : "§c  ✗ ") + name + " — " + result.message());
+            if (result.ok())
+                fixed++;
+        }
+        if (fixed == 0)
+            say(player, "§e没有可修复的列车。若仍有车卡在轨道上，只能拆掉重新组装。");
+        else
+            say(player, "§a已修复 " + fixed + " 列；若时刻表仍在暂停，用列车电脑重新派车。");
     }
 
     private static void fix(ServerPlayer player) {
@@ -75,9 +107,15 @@ public final class CTCSCommand {
             String pos = describePosition(train);
             say(player, String.format("   §b位置 %s · 速度 %.1f · target %.1f · %s",
                     pos, Math.abs(train.speed) * 72, Math.abs(train.targetSpeed) * 72,
-                    train.manualTick ? "§e手动" : "§a时刻表"));
+                    train.runtime == null || train.runtime.getSchedule() == null
+                            ? "§7无时刻表"
+                            : train.runtime.paused ? "§e时刻表暂停"
+                            : train.runtime.completed ? "§c时刻表已完成" : "§a时刻表运行"));
             say(player, String.format("   §7目的地 %s · 等待信号 %s · ATP区 %s",
                     dest, signal, com.cstc.train.AtpController.latest(train.id).zone));
+            // The decisive line: Create hides all of these reasons behind a train
+            // that simply has speed 0 and no destination.
+            say(player, "   §e不发车原因 " + com.cstc.train.DispatchDiagnostics.verdict(train, player.level()));
         }
         // Live signal-block occupancy. The saved "SignalBlocks" NBT is only a
         // historical snapshot; Create clears and rebuilds group.trains every tick.
