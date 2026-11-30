@@ -77,6 +77,11 @@ public final class AtpController {
     /** train -> gameTime until which ATP stands down after a forced release. */
     private static final Map<UUID, Long> STANDBY_UNTIL = new HashMap<>();
 
+    /** Previous tick's target speed (km/h), for the target-clear trace. */
+    private static final Map<UUID, Double> LAST_TARGET = new HashMap<>();
+    /** Set in the STOP branch when ATP itself writes targetSpeed = 0. */
+    private static final Map<UUID, Boolean> ATP_ZEROED_LAST_TICK = new HashMap<>();
+
     private record HoldState(UUID obstacle, long since) {
     }
 
@@ -95,6 +100,44 @@ public final class AtpController {
     /** Returns the latest known ATP status for a train, or CLEAR if never scanned. */
     public static AtpStatus latest(UUID trainId) {
         return LATEST_STATUS.getOrDefault(trainId, AtpStatus.CLEAR);
+    }
+
+    /** True when ATP is currently suppressing this train's throttle. */
+    public static boolean isHeld(UUID trainId) {
+        return trainId != null && HELD_TARGET.containsKey(trainId);
+    }
+
+    /** Compact distance formatting: MAX_VALUE (no obstacle) becomes "INF" instead of a 300-digit number. */
+    static String fmtDist(double v) {
+        return v >= Double.MAX_VALUE / 2 ? "INF" : String.format("%.1f", v);
+    }
+
+    /** Compact limit formatting: MAX_VALUE (uncapped) becomes "UNCAPPED". */
+    static String fmtLimit(float v) {
+        return v >= Float.MAX_VALUE / 2 ? "UNCAPPED" : String.format("%.1f", v);
+    }
+
+    /** Leading carriage position as "x,z" for pinning down a fixed stop coordinate. */
+    private static String trainPos(Train train) {
+        TravellingPoint p = leadingPoint(train, train.currentlyBackwards);
+        Vec3 v = p == null || train.graph == null ? null : p.getPosition(train.graph);
+        return v == null ? "?" : String.format("%.0f,%.0f", v.x, v.z);
+    }
+
+    /** Count of Create native signal blocks this train occupies, and how many are red. */
+    private static String signalBlocks(Train train) {
+        if (Create.RAILWAYS == null || Create.RAILWAYS.signalEdgeGroups == null)
+            return "n/a";
+        int total = 0, red = 0;
+        for (com.simibubi.create.content.trains.signal.SignalEdgeGroup g
+                : Create.RAILWAYS.signalEdgeGroups.values()) {
+            if (g.trains == null || !g.trains.contains(train))
+                continue;
+            total++;
+            if (g.trains.size() > 1 || g.reserved != null)
+                red++;
+        }
+        return red + "red/" + total + "blk";
     }
 
     /** True when {@code yielder} has stopped and is giving way to {@code target}. */
@@ -129,6 +172,30 @@ public final class AtpController {
         long gameTime = level.getGameTime();
         expireYields(gameTime);
         PassingController.prune();
+
+        // --- target-clear trace -------------------------------------------------
+        // Detect the exact tick a train's target speed collapses to ~0 and say
+        // who did it. This is the single most useful line for "D1 just stops for
+        // no reason" reports: ATP-hold=false + zone=CLEAR means Create's own
+        // navigation / vanilla signal zeroed the throttle, not our controller.
+        double curTargetKmh = Math.abs(train.targetSpeed) * 72.0;
+        Double prevTargetKmh = LAST_TARGET.put(train.id, curTargetKmh);
+        boolean atpZeroedLast = Boolean.TRUE.equals(ATP_ZEROED_LAST_TICK.remove(train.id));
+        if (CSTCConfig.debugLogging && prevTargetKmh != null
+                && prevTargetKmh >= 15.0 && curTargetKmh < 1.0) {
+            String head = train.name != null ? train.name.getString() : "?";
+            GlobalStation dest = train.navigation == null ? null : train.navigation.destination;
+            String destStr = dest == null ? "none" : dest.name + "@" + fmtDist(train.navigation.distanceToDestination);
+            CSTCMod.LOGGER.warn("[TRACE] {} {} @({}) TARGET_CLEARED {}kmh -> {}kmh speed={}kmh "
+                            + "cause={} atpZone={} atpHeld={} dest={} signal={} atp={}",
+                    head, train.id, trainPos(train), String.format("%.1f", prevTargetKmh),
+                    String.format("%.1f", curTargetKmh),
+                    String.format("%.1f", Math.abs(train.speed) * 72),
+                    atpZeroedLast ? "ATP_STOP" : "CREATE_NAV_OR_SIGNAL",
+                    LATEST_STATUS.getOrDefault(train.id, AtpStatus.CLEAR).zone,
+                    HELD_TARGET.containsKey(train.id), destStr, signalBlocks(train),
+                    TrainModules.hasAtp(train, level));
+        }
 
         boolean atpInstalled = TrainModules.hasAtp(train, level);
         if (!CSTCConfig.atpEnabled || !atpInstalled) {
@@ -279,6 +346,8 @@ public final class AtpController {
                 }
                 train.speed = 0;
                 train.targetSpeed = 0;
+                if (train.id != null)
+                    ATP_ZEROED_LAST_TICK.put(train.id, true);
                 recordHold(train, other, gameTime);
             }
             publish(level, train,
@@ -593,13 +662,17 @@ public final class AtpController {
         if (!(level instanceof ServerLevel serverLevel))
             return;
         if (CSTCConfig.debugLogging && tickCounter % 20 == 0) {
-            CSTCMod.LOGGER.info("[ATP] {} zone={} dist={} limit={}kmh speed={}kmh target={}kmh yield={} aside={} held={}",
-                    train.id, status.zone,
-                    String.format("%.1f", status.distance),
-                    String.format("%.1f", status.limitKmh),
+            String head = train.name != null ? train.name.getString() : "?";
+            GlobalStation dest = train.navigation == null ? null : train.navigation.destination;
+            String destStr = dest == null ? "none" : dest.name + "@" + AtpController.fmtDist(train.navigation.distanceToDestination);
+            CSTCMod.LOGGER.info("[ATP] {} {} zone={} dist={} limit={} speed={}kmh target={}kmh dest={} yield={} aside={} held={} atp={}",
+                    head, train.id, status.zone,
+                    AtpController.fmtDist(status.distance),
+                    AtpController.fmtLimit(status.limitKmh),
                     String.format("%.1f", Math.abs(train.speed) * 72),
                     String.format("%.1f", Math.abs(train.targetSpeed) * 72),
-                    yielding, passingAside, HELD_TARGET.containsKey(train.id));
+                    destStr, yielding, passingAside, HELD_TARGET.containsKey(train.id),
+                    TrainModules.hasAtp(train, level));
         }
         LATEST_STATUS.put(train.id, status);
         Long last = LAST_STATUS_SEND.get(train.id);

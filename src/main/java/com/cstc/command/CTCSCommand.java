@@ -63,6 +63,21 @@ public final class CTCSCommand {
                         p.maxSpeedKmh, p.acceleration, p.priority, p.runSound, p.startSound,
                         atp ? "§a已装" : "§c未装"));
             }
+            // Live running state: the decisive fields for "train stops at a fixed
+            // coordinate". target=0 with speed>0 means something zeroed the throttle;
+            // waitingForSignal!=null means Create itself is holding it at a signal.
+            var nav = train.navigation;
+            String dest = nav == null || nav.destination == null ? "无"
+                    : nav.destination.name + "@" + String.format("%.0fm", Math.max(0, nav.distanceToDestination));
+            String signal = nav == null || nav.waitingForSignal == null ? "无"
+                    : nav.waitingForSignal.getFirst() + "/d=" + String.format("%.0fm", nav.distanceToSignal)
+                      + "/wait=" + nav.ticksWaitingForSignal;
+            String pos = describePosition(train);
+            say(player, String.format("   §b位置 %s · 速度 %.1f · target %.1f · %s",
+                    pos, Math.abs(train.speed) * 72, Math.abs(train.targetSpeed) * 72,
+                    train.manualTick ? "§e手动" : "§a时刻表"));
+            say(player, String.format("   §7目的地 %s · 等待信号 %s · ATP区 %s",
+                    dest, signal, com.cstc.train.AtpController.latest(train.id).zone));
         }
         // Live signal-block occupancy. The saved "SignalBlocks" NBT is only a
         // historical snapshot; Create clears and rebuilds group.trains every tick.
@@ -109,6 +124,22 @@ public final class CTCSCommand {
 
         say(player, "§b客户端诊断已推送到聊天栏（声音状态、识别到的列车、车速）。");
         say(player, "§7刚播放的「到站提示音」是音频自检：听得到=声音系统正常，听不到=检查游戏音量。");
+    }
+
+    private static String describePosition(Train train) {
+        try {
+            net.minecraft.world.phys.Vec3 v = null;
+            if (train.carriages != null && !train.carriages.isEmpty() && train.graph != null) {
+                var p = train.carriages.get(0).getLeadingPoint();
+                if (p != null)
+                    v = p.getPosition(train.graph);
+            }
+            if (v == null)
+                return "?";
+            return String.format("x:%.0f z:%.0f", v.x, v.z);
+        } catch (Throwable t) {
+            return "?";
+        }
     }
 
     private static void say(ServerPlayer player, String text) {
