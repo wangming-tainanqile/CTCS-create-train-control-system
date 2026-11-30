@@ -156,7 +156,11 @@ public final class AtpController {
             return;
 
         double currentSpeed = Math.abs(train.speed);
-        boolean stationary = currentSpeed < 0.001 && Math.abs(train.targetSpeed) < 0.001;
+        // Only look at real motion. Requiring targetSpeed to be zero as well
+        // was wrong: ATP itself zeroes targetSpeed every tick, so a train the
+        // limiter had squeezed to a crawl never counted as stationary and kept
+        // being re-limited forever (D1 symptom).
+        boolean stationary = currentSpeed < 0.001;
 
         TrainProfile profile = TrainProfileStore.get(train.id);
         int priority = priorityOf(profile);
@@ -276,8 +280,11 @@ public final class AtpController {
                 : AtpStatus.Zone.SLOWDOWN;
 
         if (currentSpeed > maxSafeSpeed && !aside) {
+            // Clamp only the ACTUAL speed. Never writes targetSpeed: Create
+            // drives acceleration from targetSpeed every tick, so overwriting
+            // it here permanently destroys the driver's throttle intent and
+            // leaves the train creeping at ~0 forever with no way to recover.
             train.speed = sign * maxSafeSpeed;
-            train.targetSpeed = sign * maxSafeSpeed;
             if (CSTCConfig.debugLogging && tickCounter % 20 == 0) {
                 CSTCMod.LOGGER.info("[ATP] train={} distance={}m safeSpeed={} km/h yielding={}",
                         train.id, String.format("%.2f", closest),
@@ -550,6 +557,15 @@ public final class AtpController {
                                 boolean yielding, boolean passingAside) {
         if (!(level instanceof ServerLevel serverLevel))
             return;
+        if (CSTCConfig.debugLogging && tickCounter % 20 == 0) {
+            CSTCMod.LOGGER.info("[ATP] {} zone={} dist={} limit={}kmh speed={}kmh target={}kmh yield={} aside={} held={}",
+                    train.id, status.zone,
+                    String.format("%.1f", status.distance),
+                    String.format("%.1f", status.limitKmh),
+                    String.format("%.1f", Math.abs(train.speed) * 72),
+                    String.format("%.1f", Math.abs(train.targetSpeed) * 72),
+                    yielding, passingAside, HELD_TARGET.containsKey(train.id));
+        }
         LATEST_STATUS.put(train.id, status);
         Long last = LAST_STATUS_SEND.get(train.id);
         if (last != null && tickCounter - last < 5)
