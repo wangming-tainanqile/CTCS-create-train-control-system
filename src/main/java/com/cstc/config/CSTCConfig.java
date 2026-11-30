@@ -60,6 +60,34 @@ public final class CSTCConfig {
      * module is what makes a train automated, this is the same gate.
      */
     public static boolean atpActsAsConductor = true;
+
+    /**
+     * Let a bogey path over every track material in the pack.
+     *
+     * <p>Create only lets a bogey path over its own track type, so a train built
+     * from Create's standard bogey cannot route onto decorative extra-type
+     * tracks (Railways' tieless / phantom, which use a UNIVERSAL type). Because
+     * those materials are commonly used for station throats, the train can end
+     * up sealed inside a few hundred blocks of standard track with a schedule
+     * that never dispatches and no error anywhere. Turning this off restores
+     * vanilla Create behaviour.
+     */
+    public static boolean allowAllTrackTypes = true;
+
+    /**
+     * Relax Create's ~29 degree path-finding turn limit.
+     *
+     * <p>Create only routes an automatic train through junctions whose tangents
+     * differ by less than 29 degrees. Station throats and yard leads are often
+     * sharper than that, and the rejection is silent: the train stays at
+     * {@code PRE_TRANSIT} with no destination and no speed. Widening the limit
+     * lets the schedule find a route; the train still follows the real track
+     * geometry while driving.
+     */
+    public static boolean relaxPathTurns = true;
+
+    /** Minimum tangent dot product (1 = straight, 0 = 90 degrees) a path may take. */
+    public static double pathTurnThreshold = 0.5;
     public static boolean debugLogging = false;
 
     private static final Path FILE = FMLPaths.CONFIGDIR.get().resolve("cstc.json");
@@ -88,6 +116,9 @@ public final class CSTCConfig {
             atpIgnoreVanillaSignals = getBool(o, "atpIgnoreVanillaSignals", atpIgnoreVanillaSignals);
             atpBrakeForLineEnd = getBool(o, "atpBrakeForLineEnd", atpBrakeForLineEnd);
             atpActsAsConductor = getBool(o, "atpActsAsConductor", atpActsAsConductor);
+            allowAllTrackTypes = getBool(o, "allowAllTrackTypes", allowAllTrackTypes);
+            relaxPathTurns = getBool(o, "relaxPathTurns", relaxPathTurns);
+            pathTurnThreshold = getDouble(o, "pathTurnThreshold", pathTurnThreshold);
             debugLogging = getBool(o, "debugLogging", debugLogging);
         } catch (Exception e) {
             CSTCMod.LOGGER.error("[CTCS] Failed to load config", e);
@@ -111,6 +142,9 @@ public final class CSTCConfig {
             o.addProperty("atpIgnoreVanillaSignals", atpIgnoreVanillaSignals);
             o.addProperty("atpBrakeForLineEnd", atpBrakeForLineEnd);
             o.addProperty("atpActsAsConductor", atpActsAsConductor);
+            o.addProperty("allowAllTrackTypes", allowAllTrackTypes);
+            o.addProperty("relaxPathTurns", relaxPathTurns);
+            o.addProperty("pathTurnThreshold", pathTurnThreshold);
             o.addProperty("debugLogging", debugLogging);
             Files.createDirectories(FILE.getParent());
             Files.writeString(FILE, o.toString(), StandardCharsets.UTF_8);

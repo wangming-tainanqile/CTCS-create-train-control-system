@@ -96,9 +96,32 @@ public final class DispatchDiagnostics {
                     + " spd=" + String.format("%.2f", Math.abs(train.speed) * 72)
                     + " tgt=" + String.format("%.1f", Math.abs(train.targetSpeed) * 72)
                     + " atp=" + TrainModules.hasAtp(train, level)
+                    + " types=" + pathTypes(train)
+                    + " turn=" + (com.cstc.config.CSTCConfig.relaxPathTurns
+                        ? String.format("%.2f", com.cstc.config.CSTCConfig.pathTurnThreshold) : "0.875")
+                    + " edge=" + currentEdgeMaterial(train)
                     + " => " + verdict(train, level);
         } catch (Throwable t) {
             return "diag-error:" + t.getClass().getSimpleName();
+        }
+    }
+
+    /** Whether path finding was widened to every track type (see BogeyPathfindingMixin). */
+    private static String pathTypes(Train train) {
+        return com.cstc.config.CSTCConfig.allowAllTrackTypes ? "ALL" : "vanilla";
+    }
+
+    /** Material of the edge under the leading bogey, so "stuck on what" is visible. */
+    private static String currentEdgeMaterial(Train train) {
+        try {
+            if (train.carriages.isEmpty())
+                return "-";
+            var point = train.carriages.get(0).getLeadingPoint();
+            if (point == null || point.edge == null)
+                return "-";
+            return point.edge.getTrackMaterial().resourceName();
+        } catch (Throwable t) {
+            return "err";
         }
     }
 
