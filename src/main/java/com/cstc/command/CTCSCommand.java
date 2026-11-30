@@ -78,13 +78,18 @@ public final class CTCSCommand {
                 StringBuilder names = new StringBuilder();
                 for (Train t : group.trains) {
                     String n = t.name != null ? t.name.getString() : t.id.toString().substring(0, 8);
+                    // anyAvailableEntity() uses a WEAK reference that goes null once
+                    // Create unloads/saves a carriage outside the loaded chunks, so
+                    // every distant (but perfectly healthy) train got tagged ghost.
+                    // getPresentDimensions() reads the persistent entity map instead.
                     int entities = 0;
                     if (t.carriages != null) {
                         for (var c : t.carriages)
-                            if (c.anyAvailableEntity() != null)
+                            if (c.getPresentDimensions() != null && !c.getPresentDimensions().isEmpty())
                                 entities++;
                     }
-                    String tag = t.derailed ? "§c脱轨" : (entities == 0 ? "§c幽灵" : entities + "节");
+                    String tag = t.derailed ? "§c脱轨" : (t.carriages == null || t.carriages.isEmpty()
+                            ? "§c空车" : (entities == 0 ? "§c幽灵" : entities + "节"));
                     names.append(n).append("(").append(tag).append("§7) ");
                 }
                 // Create turns a block red when >1 train occupies it, OR when a
