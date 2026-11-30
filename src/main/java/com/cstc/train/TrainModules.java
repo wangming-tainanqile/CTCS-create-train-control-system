@@ -1,69 +1,94 @@
 package com.cstc.train;
 
-import com.cstc.block.AtpModuleBlock;
-import com.simibubi.create.content.contraptions.Contraption;
+import com.cstc.CSTCMod;
+import com.cstc.mixin.CarriageAccessor;
 import com.simibubi.create.content.trains.entity.Carriage;
-import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.Train;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.StructureBlockInfo;
 
-/** Scans a train's assembled contraption blocks for functional modules. */
+/**
+ * Scans a train's assembled contraption blocks for functional modules.
+ *
+ * <p>The reliable source is {@code Carriage.serialisedEntity}: Create persists
+ * the assembled contraption there (Contraption/Blocks/Palette in
+ * create_tracks.dat) and it survives chunk unloads. The old approach scanned
+ * the live entity through a weak reference, which is null whenever the
+ * carriage sits outside loaded chunks -- so every distant train reported
+ * "no ATP module" even when one was physically assembled into it.
+ */
 public final class TrainModules {
+
+    private static final String ATP_MODULE_ID = CSTCMod.MODID + ":atp_module";
 
     private TrainModules() {
     }
 
-    /**
-     * Whether the train carries an ATP module.
-     *
-     * <p>Create keeps only a WEAK reference to each carriage entity and drops it
-     * as soon as the carriage unloads outside the player's loaded chunks. A pure
-     * live scan therefore reports "not installed" for every train the player is
-     * not standing next to. A positive live hit is cached into the persistent
-     * profile, and when no entity is available we fall back to that cached value.
-     * The cache is refreshed whenever the player actually visits the train.
-     */
+    /** Whether the train carries an ATP module. Persistent, chunk-unload safe. */
     public static boolean hasAtp(Train train, Level level) {
+        return hasAtp(train);
+    }
+
+    /**
+     * Level-free variant for callers with no world context (e.g. signal mixins
+     * that run before the ATP tick refreshes the profile cache). Scans the
+     * persistent NBT directly and also keeps the cache in sync.
+     */
+    public static boolean hasAtp(Train train) {
         if (train == null || train.id == null)
             return false;
 
-        boolean sawEntity = false;
-        if (train.carriages != null && level != null) {
+        boolean scanned = false;
+        if (train.carriages != null) {
             for (Carriage carriage : train.carriages) {
                 if (carriage == null)
                     continue;
-                Carriage.DimensionalCarriageEntity dce =
-                        carriage.getDimensionalIfPresent(level.dimension());
-                if (dce == null || dce.entity == null)
+                CompoundTag entityTag;
+                try {
+                    entityTag = ((CarriageAccessor) carriage).cstc$getSerialisedEntity();
+                } catch (Throwable t) {
+                    entityTag = null;
+                }
+                if (entityTag == null || entityTag.isEmpty())
                     continue;
-                CarriageContraptionEntity entity = dce.entity.get();
-                if (entity == null)
-                    continue;
-                sawEntity = true;
-                Contraption contraption = entity.getContraption();
-                if (contraption == null)
-                    continue;
-                for (StructureBlockInfo info : contraption.getBlocks().values()) {
-                    if (info != null && info.state() != null
-                            && info.state().getBlock() instanceof AtpModuleBlock) {
-                        setCached(train, true);
-                        return true;
-                    }
+                scanned = true;
+                if (paletteHasModule(entityTag)) {
+                    // Keep the persistent cache in sync with what we just read.
+                    // SignalEdgeGroupMixin (vanilla red-light bypass) reads
+                    // profile.atpInstalled, so failing to set it here meant the
+                    // bypass never engaged and ATP trains stayed parked at red.
+                    setCached(train, true);
+                    return true;
                 }
             }
         }
 
-        // A live entity was available and no carriage carried the module:
-        // trust it and clear any stale cache.
-        if (sawEntity) {
+        if (scanned) {
             setCached(train, false);
             return false;
         }
 
-        // No carriage entity loaded (train far away) -> use the last known state.
+        // No persistent data available (rare) -> last known state.
         TrainProfile profile = TrainProfileStore.get(train.id);
         return profile != null && profile.atpInstalled;
+    }
+
+    /**
+     * Reads the paletted block list Create stores in serialisedEntity.
+     * Each Palette entry is a block state tag whose "Name" is the block id.
+     */
+    private static boolean paletteHasModule(CompoundTag entityTag) {
+        CompoundTag contraption = entityTag.getCompound("Contraption");
+        CompoundTag blocks = contraption.getCompound("Blocks");
+        ListTag palette = blocks.getList("Palette", Tag.TAG_COMPOUND);
+        for (int i = 0; i < palette.size(); i++) {
+            CompoundTag entry = palette.getCompound(i);
+            if (ATP_MODULE_ID.equals(entry.getString("Name")))
+                return true;
+        }
+        return false;
     }
 
     private static void setCached(Train train, boolean installed) {

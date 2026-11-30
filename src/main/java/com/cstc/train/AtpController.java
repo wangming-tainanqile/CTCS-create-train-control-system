@@ -199,6 +199,12 @@ public final class AtpController {
             if (cmp < 0) {
                 YIELDING.put(train.id, new YieldInfo(other.id, gameTime));
                 yielding = true;
+                if (CSTCConfig.debugLogging && tickCounter % 20 == 0) {
+                    String oname = other.name != null ? other.name.getString() : "?";
+                    CSTCMod.LOGGER.info("[ATP] YIELD self={} (pri={}) -> other={} (pri={}) dist={}m",
+                            train.id, priority, oname + "/" + other.id, otherPriority,
+                            String.format("%.1f", closest));
+                }
                 break;
             }
             // 本车优先级高：前方慢车让路。
@@ -256,6 +262,15 @@ public final class AtpController {
             // wall. Hard-stopping on a rolling train used to strand trains whose
             // only "obstacle" was a predecessor that was already pulling away.
             boolean obstacleRolling = other != null && Math.abs(other.speed) > 0.05;
+            if (CSTCConfig.debugLogging) {
+                String oname = other == null ? "LINE_END"
+                        : (other.name != null ? other.name.getString() : "?") + "/" + other.id;
+                CSTCMod.LOGGER.info("[ATP] STOP {} obstacle={} dist={}m obstSpeed={}kmh "
+                                + "sameGraph={} rolling={} lineEnd={} aside={}",
+                        train.id, oname, String.format("%.1f", closest),
+                        other == null ? "n/a" : String.format("%.2f", Math.abs(other.speed) * 72),
+                        other != null && other.graph == train.graph, obstacleRolling, lineEnd, aside);
+            }
             if (!aside && !lineEnd && !obstacleRolling) {
                 if (train.id != null) {
                     HELD_SINCE.putIfAbsent(train.id, gameTime);
@@ -286,9 +301,13 @@ public final class AtpController {
             // leaves the train creeping at ~0 forever with no way to recover.
             train.speed = sign * maxSafeSpeed;
             if (CSTCConfig.debugLogging && tickCounter % 20 == 0) {
-                CSTCMod.LOGGER.info("[ATP] train={} distance={}m safeSpeed={} km/h yielding={}",
-                        train.id, String.format("%.2f", closest),
-                        String.format("%.1f", maxSafeSpeed * 72), yielding);
+                String oname = other == null ? "LINE_END"
+                        : (other.name != null ? other.name.getString() : "?") + "/" + other.id;
+                CSTCMod.LOGGER.info("[ATP] train={} obstacle={} distance={}m safeSpeed={} km/h "
+                                + "yielding={} aside={} pri={}/{}",
+                        train.id, oname, String.format("%.2f", closest),
+                        String.format("%.1f", maxSafeSpeed * 72), yielding, aside,
+                        priority, other == null ? -1 : priorityOf(TrainProfileStore.get(other.id)));
             }
         }
 
@@ -386,10 +405,15 @@ public final class AtpController {
     }
 
     /**
-     * Releases a hold that has lasted past the grace period while the obstacle
-     * is also standing still. On a graph shared by several lines the occupancy
-     * scan can see a train that will never actually block this one; without an
-     * escape hatch ATP would park both trains forever.
+     * Hands the throttle back only when the obstacle is genuinely gone or has
+     * started moving again.
+     *
+     * <p>PREVIOUS BUG: this used to ignore any obstacle that stayed still for
+     * {@code atpHoldReleaseTicks} (2 s), assuming a stationary train was a
+     "false occupancy". That is exactly wrong for a REAL train stopped ahead:
+     * G1 was repeatedly released from stationary G3, accelerated, and rear-ended
+     * it every 2.5 s. A stationary obstacle is normal and must be followed, not
+     * ignored. Only a moving-away or missing obstacle justifies a release.
      */
     private static void maybeReleaseStaleHold(Train self, long gameTime) {
         if (self.id == null)
@@ -402,29 +426,33 @@ public final class AtpController {
 
         Train obstacle = Create.RAILWAYS == null || Create.RAILWAYS.trains == null
                 ? null : Create.RAILWAYS.trains.get(state.obstacle());
-        if (obstacle != null && Math.abs(obstacle.speed) >= 0.02) {
-            // It resumed moving. Create NEVER restores a targetSpeed that ATP
-            // zeroed, so the throttle must be handed back here - otherwise the
-            // train stays parked forever even though the block is now clear.
-            // This was the hole that left D1 stranded in the shared-graph case.
+        boolean gone = obstacle == null || obstacle.derailed || obstacle.carriages == null
+                || obstacle.graph != self.graph;
+        boolean moving = obstacle != null && Math.abs(obstacle.speed) >= 0.02;
+
+        if (gone || moving) {
+            // Create NEVER restores a targetSpeed that ATP zeroed, so the
+            // throttle must be handed back explicitly, otherwise the train
+            // stays parked forever after the block actually clears.
             releaseHold(self);
             HOLDS.remove(self.id);
-            return;
+            if (CSTCConfig.debugLogging)
+                CSTCMod.LOGGER.info("[ATP] released {} from obstacle {} ({})",
+                        self.id, state.obstacle(), moving ? "moving away" : "gone");
         }
-        ignore(self.id, state.obstacle());
-        releaseHold(self);
-        HOLDS.remove(self.id);
-        if (CSTCConfig.debugLogging)
-            CSTCMod.LOGGER.info("[ATP] released {} from a suspected false block by {}",
-                    self.id, state.obstacle());
+        // Otherwise: obstacle is real and stationary -> KEEP the hold. Do not
+        // ignore it and do not release. Following a stopped train is correct.
     }
 
     /**
-     * Last-resort escape hatch. Regardless of what the occupancy scan thinks,
-     * ATP may not suppress a train's throttle for longer than
-     * {@link CSTCConfig#atpMaxHoldTicks}. This covers misreads that match none
-     * of the specific patterns above (changing obstacle ids, two trains each
-     * holding the other, a scanning error that never clears by itself).
+     * Last-resort escape hatch for a genuinely broken hold (obstacle id keeps
+     * changing, no train behind the id, etc.).
+     *
+     * <p>PREVIOUS BUG: this blindly released after {@code atpMaxHoldTicks} and
+     * then ignored EVERY train on the graph. When a real train was stopped
+     * ahead, that turned ATP off and caused a rear-end collision. Now it only
+     * fires when the recorded obstacle no longer exists as a live train on the
+     * same graph; a real stationary obstacle is never force-released.
      */
     private static void enforceMaxHold(Train train, long gameTime) {
         if (train.id == null || CSTCConfig.atpMaxHoldTicks <= 0)
@@ -433,21 +461,27 @@ public final class AtpController {
         if (since == null || gameTime - since < CSTCConfig.atpMaxHoldTicks)
             return;
 
+        HoldState state = HOLDS.get(train.id);
+        UUID obstacleId = state == null ? null : state.obstacle();
+        Train obstacle = obstacleId == null || Create.RAILWAYS == null
+                || Create.RAILWAYS.trains == null ? null : Create.RAILWAYS.trains.get(obstacleId);
+        boolean obstacleAlive = obstacle != null && !obstacle.derailed
+                && obstacle.graph == train.graph && obstacle.carriages != null;
+
+        if (obstacleAlive) {
+            // Real train still stopped ahead: keep holding. Never release this.
+            return;
+        }
+
         releaseHold(train);
         HOLDS.remove(train.id);
         HELD_SINCE.remove(train.id);
-        // Give the train a window to actually leave the disputed block; without
-        // it the next tick would simply re-apply the same hold.
-        STANDBY_UNTIL.put(train.id, gameTime + CSTCConfig.atpMaxHoldTicks);
-        if (Create.RAILWAYS != null && Create.RAILWAYS.trains != null) {
-            for (Train other : Create.RAILWAYS.trains.values()) {
-                if (other != train && other.id != null && other.graph == train.graph)
-                    ignore(train.id, other.id);
-            }
-        }
+        // Only a brief stand-down so the freshly restored throttle can take
+        // effect; do NOT ignore other trains - that disabled real protection.
+        STANDBY_UNTIL.put(train.id, gameTime + 20);
         if (CSTCConfig.debugLogging)
-            CSTCMod.LOGGER.info("[ATP] force-released {} after {} ticks of continuous hold",
-                    train.id, CSTCConfig.atpMaxHoldTicks);
+            CSTCMod.LOGGER.info("[ATP] force-released {} - obstacle {} no longer live",
+                    train.id, obstacleId);
     }
 
     private static void addPoint(Map<TrackEdge, List<TrackObstacle>> map, TravellingPoint point, Train owner) {
@@ -523,7 +557,8 @@ public final class AtpController {
             // further travelable edge, the train must brake for it just like a
             // train ahead. Without this, ATP only ever reacts to other trains.
             TrackNode aheadNode = towardsNode2 ? n2 : n1;
-            if (!hasContinuation(graph, currentEdge, aheadNode)) {
+            if (CSTCConfig.atpBrakeForLineEnd
+                    && !hasContinuation(graph, currentEdge, aheadNode)) {
                 return new ScanResult(travelled + Math.max(0, toEnd), null);
             }
 

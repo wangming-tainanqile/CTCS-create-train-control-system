@@ -35,8 +35,12 @@ public abstract class SignalEdgeGroupMixin {
             if (!com.cstc.config.CSTCConfig.atpEnabled
                     || !com.cstc.config.CSTCConfig.atpIgnoreVanillaSignals)
                 return;
-            com.cstc.train.TrainProfile profile = com.cstc.train.TrainProfileStore.get(train.id);
-            if (profile != null && profile.atpInstalled)
+            // Scan the persistent carriage NBT directly instead of trusting
+            // profile.atpInstalled. That cache used to stay MISSING forever
+            // (hasAtp returned true without writing it back), so this bypass
+            // silently never engaged and ATP trains stayed parked at vanilla
+            // red signals. hasAtp() also refreshes the cache as a side effect.
+            if (com.cstc.train.TrainModules.hasAtp(train))
                 cir.setReturnValue(false);
         } catch (Throwable t) {
             // Never let the signal check take the server tick loop down.

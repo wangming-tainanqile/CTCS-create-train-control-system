@@ -44,6 +44,13 @@ public final class CSTCConfig {
      * physically ahead. ATP trains use our own per-train spacing instead.
      */
     public static boolean atpIgnoreVanillaSignals = true;
+    /**
+     * Brake for a track end detected by scanAhead. Off by default: Create's own
+     * navigation already stops at real termini, while our scout can misread a
+     * junction/one-way edge as a dead end and park the train mid-line at a fixed
+     * coordinate. ATP's job here is train-to-train spacing, not end-of-line.
+     */
+    public static boolean atpBrakeForLineEnd = false;
     public static boolean debugLogging = false;
 
     private static final Path FILE = FMLPaths.CONFIGDIR.get().resolve("cstc.json");
@@ -70,6 +77,7 @@ public final class CSTCConfig {
             atpMaxHoldTicks = (int) getDouble(o, "atpMaxHoldTicks", atpMaxHoldTicks);
             passingSidingEnabled = getBool(o, "passingSidingEnabled", passingSidingEnabled);
             atpIgnoreVanillaSignals = getBool(o, "atpIgnoreVanillaSignals", atpIgnoreVanillaSignals);
+            atpBrakeForLineEnd = getBool(o, "atpBrakeForLineEnd", atpBrakeForLineEnd);
             debugLogging = getBool(o, "debugLogging", debugLogging);
         } catch (Exception e) {
             CSTCMod.LOGGER.error("[CTCS] Failed to load config", e);
@@ -91,6 +99,7 @@ public final class CSTCConfig {
             o.addProperty("atpMaxHoldTicks", atpMaxHoldTicks);
             o.addProperty("passingSidingEnabled", passingSidingEnabled);
             o.addProperty("atpIgnoreVanillaSignals", atpIgnoreVanillaSignals);
+            o.addProperty("atpBrakeForLineEnd", atpBrakeForLineEnd);
             o.addProperty("debugLogging", debugLogging);
             Files.createDirectories(FILE.getParent());
             Files.writeString(FILE, o.toString(), StandardCharsets.UTF_8);
