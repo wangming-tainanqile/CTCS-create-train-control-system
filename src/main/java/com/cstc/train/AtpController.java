@@ -112,6 +112,30 @@ public final class AtpController {
         return v >= Double.MAX_VALUE / 2 ? "INF" : String.format("%.1f", v);
     }
 
+    /**
+     * Describe Create's schedule runtime so a parked scheduled train can be
+     * diagnosed: when a train arrives, Train.arriveAt() clears destination and
+     * calls runtime.destinationReached(); if the runtime is stuck in a state
+     * (waiting condition, paused, completed, cooldown), it never dispatches the
+     * next entry and the train sits with dest=none forever.
+     */
+    static String describeSchedule(Train train) {
+        try {
+            var rt = train.runtime;
+            if (rt == null)
+                return "no-runtime";
+            var sched = rt.getSchedule();
+            String name = sched == null ? "no-sched"
+                    : (sched.entries == null ? "sched?" : "n" + sched.entries.size());
+            return name + "/" + rt.state + "/e" + rt.currentEntry
+                    + (rt.paused ? "/PAUSED" : "")
+                    + (rt.completed ? "/DONE" : "")
+                    + (rt.currentTitle != null ? "/" + rt.currentTitle : "");
+        } catch (Throwable t) {
+            return "err:" + t.getClass().getSimpleName();
+        }
+    }
+
     /** Compact limit formatting: MAX_VALUE (uncapped) becomes "UNCAPPED". */
     static String fmtLimit(float v) {
         return v >= Float.MAX_VALUE / 2 ? "UNCAPPED" : String.format("%.1f", v);
@@ -665,14 +689,14 @@ public final class AtpController {
             String head = train.name != null ? train.name.getString() : "?";
             GlobalStation dest = train.navigation == null ? null : train.navigation.destination;
             String destStr = dest == null ? "none" : dest.name + "@" + AtpController.fmtDist(train.navigation.distanceToDestination);
-            CSTCMod.LOGGER.info("[ATP] {} {} zone={} dist={} limit={} speed={}kmh target={}kmh dest={} yield={} aside={} held={} atp={}",
+            CSTCMod.LOGGER.info("[ATP] {} {} zone={} dist={} limit={} speed={}kmh target={}kmh dest={} yield={} aside={} held={} atp={} sched={}",
                     head, train.id, status.zone,
                     AtpController.fmtDist(status.distance),
                     AtpController.fmtLimit(status.limitKmh),
                     String.format("%.1f", Math.abs(train.speed) * 72),
                     String.format("%.1f", Math.abs(train.targetSpeed) * 72),
                     destStr, yielding, passingAside, HELD_TARGET.containsKey(train.id),
-                    TrainModules.hasAtp(train, level));
+                    TrainModules.hasAtp(train, level), describeSchedule(train));
         }
         LATEST_STATUS.put(train.id, status);
         Long last = LAST_STATUS_SEND.get(train.id);
