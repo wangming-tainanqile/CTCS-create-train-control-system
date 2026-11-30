@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""Generate the VVVF inverter / traction-motor loops shipped with CTCS.
+
+The inverter core is physically grounded: three sine modulation waves 120
+degrees apart, a triangle carrier, and a comparator producing the PWM line
+voltage. The previous revision had two audible defects:
+
+  1. Every band used a different pulse count (21/15/11/7/5/3/1). Playback then
+     rescaled the whole sample by pitch = speed / bandBaseFrequency, so the
+     heard carrier became pulseCount * speed. Changing band dropped the carrier
+     from ~570 Hz to ~400 Hz, then ~360 Hz ... all the way to ~70 Hz. That
+     downward jump at every mode change is the "error beep / modem" sound.
+  2. A 2.6x lift on the 1.6-6.5 kHz band plus heavy broadband noise layers made
+     the square-wave edges read as digital garble rather than a machine.
+
+Fix: one fixed pulse count for all bands. The generator carrier is
+PULSES * baseFrequency, playback pitch is speed / baseFrequency, so the heard
+carrier is always PULSES * speed - continuous across all eight bands and rising
+with speed the way a real traction inverter does. The modulation index still
+climbs per band, so the timbre thins out towards single-pulse operation without
+the pitch falling over. Noise is kept as a quiet floor, not the main voice.
+
+Every frequency is an integer multiple of 1/2 Hz so a 2 s buffer holds a whole
+number of cycles and loops without a click. Filtering is done in the FFT
+domain for the same reason.
+
+Run:  python tools/gen_vvvf.py [outdir]
+"""
+
+import os
+import sys
+
+import numpy as np
+import soundfile as sf
+
+SR = 44100
+DUR = 2.0
+N = int(round(SR * DUR))
+T = np.arange(N) / SR
+GRID = 1.0 / DUR
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
+                   "src", "main", "resources", "assets", "cstc", "sounds")
+
+# Same pulse count in every band => heard carrier = PULSES * speed, no jumps.
+PULSES = 40
+
+
+def hz(f):
+    """Snap to the loop grid (0.5 Hz) so the buffer stays seamless."""
+    return max(GRID, round(f / GRID) * GRID)
+
+
+def triangle(phase):
+    return 2.0 / np.pi * np.arcsin(np.sin(phase))
+
+
+def spectrum_filter(x, gain_fn):
+    """Apply a magnitude response in the FFT domain; result stays loop-perfect."""
+    spec = np.fft.rfft(x)
+    fr = np.fft.rfftfreq(len(x), 1.0 / SR)
+    return np.fft.irfft(spec * gain_fn(fr), len(x))
+
+
+def lowpass(x, cutoff_hz, order=1):
+    """One-pole (6 dB/oct) roll-off - winding inductance + microphone."""
+    return spectrum_filter(x, lambda fr: 1.0 / np.sqrt(1.0 + (fr / cutoff_hz) ** (2 * order)))
+
+
+def highpass(x, cutoff_hz, order=1):
+    return spectrum_filter(x, lambda fr: 1.0 / np.sqrt(1.0 + (cutoff_hz / np.maximum(fr, 1e-6)) ** (2 * order)))
+
+
+def seamless(a, fade=0.012):
+    """Overlap the tail onto the head and drop it, so the wrap point is smooth.
+
+    A PWM line voltage has real step edges, and one can land right on the loop
+    boundary. Folding the last `n` samples onto the first `n` and shortening the
+    buffer moves the wrap point inside the waveform, where consecutive samples
+    are genuinely adjacent.
+    """
+    n = max(16, min(int(SR * fade), len(a) // 4))
+    length = len(a) - n
+    out = a[:length].copy()
+    w = np.linspace(0.0, 1.0, n)
+    out[:n] = a[:n] * w + a[length:length + n] * (1.0 - w)
+    return out
+
+
+def emphasise(x, lo, hi, gain):
+    """Lift one band by `gain` (linear) with soft knees, in the FFT domain."""
+    lo_e, hi_e = lo * 1.25, hi * 0.8
+    def fn(fr):
+        rise = np.clip((fr - lo) / max(lo_e - lo, 1e-6), 0.0, 1.0)
+        fall = np.clip((hi - fr) / max(hi - hi_e, 1e-6), 0.0, 1.0)
+        shape = np.minimum(rise, fall)
+        shape = 0.5 - 0.5 * np.cos(np.pi * shape)
+        return 1.0 + (gain - 1.0) * shape
+    return spectrum_filter(x, fn)
+
+
+def band_noise(seed, lo, hi, tilt=0.0, edge=0.25):
+    """Loop-safe noise band: white noise shaped in the frequency domain."""
+    rng = np.random.default_rng(seed)
+    fr = np.fft.rfftfreq(N, 1.0 / SR)
+    mask = np.zeros_like(fr)
+    if hi <= lo:
+        return np.zeros(N)
+    lo_e, hi_e = lo * (1.0 + edge), hi * (1.0 - edge)
+    inner = (fr >= lo_e) & (fr <= hi_e)
+    mask[inner] = (np.maximum(fr[inner], 1.0) / max(lo, 1.0)) ** (-tilt)
+    ramp_in = (fr > lo) & (fr < lo_e)
+    ramp_out = (fr > hi_e) & (fr < hi)
+    if ramp_in.any():
+        mask[ramp_in] = 0.5 - 0.5 * np.cos(np.pi * (fr[ramp_in] - lo) / (lo_e - lo))
+    if ramp_out.any():
+        mask[ramp_out] = 0.5 + 0.5 * np.cos(np.pi * (fr[ramp_out] - hi_e) / (hi - hi_e))
+    out = np.fft.irfft(np.fft.rfft(rng.standard_normal(N)) * mask, N)
+    peak = np.max(np.abs(out))
+    return out / peak if peak > 1e-9 else out
+
+
+def pwm_line(f_base, pulse_count=PULSES, mod_index=0.9):
+    """PWM line voltage of a 3-phase bridge: sine vs triangle -> switching states."""
+    f_base = hz(f_base)
+    f = f_base * T
+    u = mod_index * np.sin(2 * np.pi * f)
+    v = mod_index * np.sin(2 * np.pi * f - 2 * np.pi / 3)
+    carrier = triangle(2 * np.pi * pulse_count * f)
+    su = np.where(u > carrier, 1.0, -1.0)
+    sv = np.where(v > carrier, 1.0, -1.0)
+    line = (su - sv) / 2.0
+    return line - line.mean()
+
+
+# name, modulation index, base frequency (playback pitch = speed / f0).
+# Pulse count is deliberately identical in every row - see module docstring.
+BANDS = [
+    ("vvvf_1", 0.55, 10.0),
+    ("vvvf_2", 0.64, 20.0),
+    ("vvvf_3", 0.72, 30.0),
+    ("vvvf_4", 0.79, 46.0),
+    ("vvvf_5", 0.85, 54.0),
+    ("vvvf_6", 0.89, 60.0),
+    ("vvvf_7", 0.93, 67.0),
+    ("vvvf_8", 0.97, 80.0),
+]
+
+
+def build_vvvf(idx, mod_index, f0):
+    raw = pwm_line(f0, pulse_count=PULSES, mod_index=mod_index)
+
+    # Keep the switching band, but no 2.6x modem-style high-frequency lift.
+    body = lowpass(raw, 9500.0, order=1)
+    body = highpass(body, 45.0, order=1)
+    body = emphasise(body, 1600.0, 6800.0, 1.30)
+    body /= np.max(np.abs(body)) + 1e-9
+
+    # Clean motor slot harmonics. These carry the audible pitch under the
+    # switching whine and are what make it read as a motor, not as noise.
+    slot = (0.18 * np.sin(2 * np.pi * hz(f0 * 6) * T)
+            + 0.09 * np.sin(2 * np.pi * hz(f0 * 12) * T + 1.1))
+
+    # Narrow gear whine tracking the drive frequency - quiet on purpose.
+    whine = min(7200.0, max(1800.0, f0 * 40.0))
+    gear = (0.030 + 0.004 * idx) * band_noise(100 + idx, whine * 0.95, whine * 1.05, edge=0.3)
+    gear *= 0.8 + 0.2 * np.sin(2 * np.pi * hz(2.0) * T)
+
+    # Mechanical floor: rail rumble and a little broadband air/fan noise.
+    rumble = 0.14 * band_noise(200 + idx, 30.0, 95.0, tilt=0.6)
+    floor = (0.05 + 0.004 * idx) * band_noise(300 + idx, 150.0, 5500.0, tilt=0.8)
+
+    sig = 0.95 * body + slot + gear + rumble + floor
+
+    # Slow breathing keeps it from sounding like a frozen sample.
+    sig *= 1.0 + 0.04 * np.sin(2 * np.pi * hz(0.5) * T + idx) \
+        + 0.02 * np.sin(2 * np.pi * hz(1.5) * T + idx * 2)
+
+    sig = np.tanh(sig * 1.05)
+    return sig / (np.max(np.abs(sig)) + 1e-9)
+
+
+def build_motor(idx, f0, pulses, cutoff):
+    """Traction motor: mechanical hum first, switching band second."""
+    body = lowpass(pwm_line(f0, pulse_count=pulses, mod_index=0.9), cutoff)
+    body = highpass(body, 40.0)
+    body /= np.max(np.abs(body)) + 1e-9
+    hum = (0.42 * np.sin(2 * np.pi * hz(f0) * T)
+           + 0.20 * np.sin(2 * np.pi * hz(f0 * 2) * T + 0.4)
+           + 0.10 * np.sin(2 * np.pi * hz(f0 * 3) * T + 1.2))
+    whine = min(7000.0, max(1600.0, f0 * 40.0))
+    gear = 0.06 * band_noise(400 + idx, whine * 0.95, whine * 1.05, edge=0.3)
+    floor = 0.05 * band_noise(500 + idx, 90.0, 4200.0, tilt=0.8)
+    rumble = 0.13 * band_noise(600 + idx, 26.0, 90.0, tilt=0.5)
+    sig = 0.60 * body + hum + gear + floor + rumble
+    sig *= 1.0 + 0.03 * np.sin(2 * np.pi * hz(0.5) * T + idx)
+    sig = np.tanh(sig * 1.05)
+    return sig / (np.max(np.abs(sig)) + 1e-9)
+
+
+def write(path, data):
+    data = seamless(data)
+    peak = float(np.max(np.abs(data)))
+    if peak > 1e-9:
+        data = data / peak
+    data = (data * 0.89).astype(np.float32)
+    sf.write(path, data, SR, format="OGG", subtype="VORBIS")
+    rms = float(np.sqrt(np.mean(data.astype(np.float64) ** 2)))
+    print("wrote %-14s rms=%.3f peak=%.3f" % (os.path.basename(path), rms, float(np.max(np.abs(data)))))
+
+
+def main():
+    out = sys.argv[1] if len(sys.argv) > 1 else OUT
+    os.makedirs(out, exist_ok=True)
+    for i, (name, mod_index, f0) in enumerate(BANDS, start=1):
+        write(os.path.join(out, name + ".ogg"), build_vvvf(i, mod_index, f0))
+    # 32 pulses on motor_1 keeps its heard carrier at 40*speed, matching
+    # motor_2 (40 pulses, base 64, playback pitch speed/64).
+    write(os.path.join(out, "motor_1.ogg"), build_motor(1, 20.0, 32, 5000.0))
+    write(os.path.join(out, "motor_2.ogg"), build_motor(2, 64.0, 40, 5800.0))
+    print("done ->", os.path.normpath(out))
+
+
+if __name__ == "__main__":
+    main()

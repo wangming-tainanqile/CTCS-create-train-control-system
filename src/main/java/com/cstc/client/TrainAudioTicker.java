@@ -1,6 +1,7 @@
 package com.cstc.client;
 
 import com.cstc.CSTCMod;
+import com.cstc.train.AtpHudState;
 import com.cstc.train.TrainExtrasState;
 import com.cstc.train.TrainProfile;
 import com.cstc.train.TrainProfileStore;
@@ -170,7 +171,16 @@ public final class TrainAudioTicker {
         }
     }
 
-    /** Blocks/tick -> km/h (1 block/tick = 72 km/h), lightly smoothed. */
+    /**
+     * Returns a stable km/h reading for the audio pitch.
+     *
+     * <p>The server publishes its authoritative train speed every 5 ticks in
+     * the ATP/status packet, even when ATP is disabled or not installed. Use
+     * that first: the old client-side displacement sample jumped whenever
+     * Create swapped the rendered carriage instance, which made the VVVF pitch
+     * lurch up and down like a modem error tone. Displacement remains only a
+     * fallback for the rare case no status packet has arrived yet.
+     */
     private static float sampleSpeed(UUID id, CarriageContraptionEntity carriage, ClientLevel level) {
         long tick = level.getGameTime();
         PosSample last = LAST_POS.get(id);
@@ -184,13 +194,21 @@ public final class TrainAudioTicker {
             instant = Math.min(600F, (float) Math.sqrt(dx * dx + dz * dz) * 72F);
         }
         LAST_POS.put(id, new PosSample(tick, carriage.getX(), carriage.getZ(), carriage));
-        float smoothed = SMOOTH_SPEED.getOrDefault(id, 0F) * 0.85F + instant * 0.15F;
-        if (smoothed < 0.05F)
+
+        float serverSpeed = AtpHudState.get(id).speedKmh; // -1 means "no packet yet"
+        boolean authoritative = serverSpeed >= 0F;
+        float source = authoritative ? Math.abs(serverSpeed) : instant;
+
+        // ~1 second time constant at 20 Hz. A real train takes seconds to
+        // change speed; a slightly lagging pitch is far better than a jittery
+        // one. The old 0.85/0.15 filter followed every client-side jump.
+        float smoothed = SMOOTH_SPEED.getOrDefault(id, 0F) * 0.93F + source * 0.07F;
+        if (smoothed < 0.15F)
             smoothed = 0F;
         SMOOTH_SPEED.put(id, smoothed);
-        // One-shot confirmation that client-side displacement tracking works.
         if (smoothed > 3F && SPEED_REPORTED.add(id))
-            report(String.format("§7[CTCS] 车速检测：列车 %s，%.1f km/h", id, smoothed));
+            report(String.format("§7[CTCS] 车速检测：列车 %s，%.1f km/h（来源：%s）",
+                    id, smoothed, authoritative ? "服务端" : "客户端位移"));
         return smoothed;
     }
 

@@ -47,10 +47,19 @@ public final class VvvfPlayback {
     private final float[] motorSmooth = new float[2];
     private final float[] motorPitchTarget = { 1F, 1F };
     private final float[] motorPitchSmooth = { 1F, 1F };
-    /** ~0.25 s at 20 Hz: fast enough to track, slow enough to hide the switch. */
-    private static final float VOLUME_RAMP = 0.14F;
-    private static final float PITCH_RAMP = 0.20F;
+    /**
+     * Fundamental baked into each generated VVVF sample. Playback pitch is
+     * speed / base, and every sample carries 40 switching periods, so the
+     * heard carrier is 40 * speed for ALL bands. Crossfading between bands
+     * therefore changes timbre only - never pitch.
+     */
+    private static final float[] BAND_BASE = { 10F, 20F, 30F, 46F, 54F, 60F, 67F, 80F };
+    /** ~0.5 s for volume, ~1 s for pitch at 20 Hz: no audible mode switch. */
+    private static final float VOLUME_RAMP = 0.09F;
+    private static final float PITCH_RAMP = 0.06F;
     private boolean ended;
+    /** First update snaps to target instead of sliding up from pitch 1.0. */
+    private boolean rampPrimed;
 
     private VvvfPlayback(CarriageContraptionEntity entity, boolean layered, SoundEvent plain) {
         this.entity = entity;
@@ -98,9 +107,9 @@ public final class VvvfPlayback {
         if (ended)
             return;
         double x = entity.getX(), y = entity.getY(), z = entity.getZ();
-        // Speed is supplied by TrainAudioTicker from client-side position deltas.
-        // Carriage.train is null on the client (Create.RAILWAYS.trains is server
-        // only), so reading it here always produced 0 km/h and total silence.
+        // Speed comes from TrainAudioTicker, which prefers the server's
+        // authoritative reading. Carriage.train is null on the client
+        // (Create.RAILWAYS.trains is server only), so it cannot be read here.
 
         if (!layered) {
             if (single != null) {
@@ -124,6 +133,7 @@ public final class VvvfPlayback {
             targetVolume[0] = IDLE_VOLUME;
             Arrays.fill(targetPitch, 1F);
             Arrays.fill(motorTarget, 0F);
+            Arrays.fill(motorPitchTarget, 1F);
             applyRamp();
             return;
         }
@@ -132,39 +142,39 @@ public final class VvvfPlayback {
         float motorVolume = MASTER_VOLUME * Math.min(1.0F, Math.max((sf - 8.0F) / 8.0F, 0.0F)) * atten * 0.8F;
         float vvvfVolume = MASTER_VOLUME * Math.min(1.0F, sf / 6.0F) * atten * 0.7F;
 
+        // Pitch EVERY layer from the same speed. Previously only the active
+        // layer was retuned, so a layer fading out kept its old pitch and the
+        // crossfade produced an audible slide/step. Now all layers share the
+        // same heard carrier (40 * speed) and only the tone colour changes.
+        for (int i = 0; i < 8; i++)
+            targetPitch[i] = Math.max(0.1F, sf / BAND_BASE[i]);
+        motorPitchTarget[0] = Math.max(0.1F, sf / 16.0F);
+        motorPitchTarget[1] = Math.max(0.1F, sf / 64.0F);
+
         // Two motor bands cross over at ~32 Hz.
         Arrays.fill(motorTarget, 0F);
-        if (sf < 32F) {
-            motorTarget[0] = motorVolume;
-            motorPitchTarget[0] = sf / 16.0F;
-        } else {
-            motorTarget[1] = motorVolume;
-            motorPitchTarget[1] = sf / 64.0F;
-        }
+        motorTarget[sf < 32F ? 0 : 1] = motorVolume;
 
         Arrays.fill(targetVolume, 0F);
         int active;
-        float pitch = 1.0F;
         if (sf < 11F) {
-            active = 0;                     // Async, low carrier
+            active = 0;   // pull-away, softest modulation
         } else if (sf < 27F) {
-            active = 1; pitch = sf / 20.0F; // Sync 21
+            active = 1;
         } else if (sf < 36F) {
-            active = 2; pitch = sf / 30.0F; // Sync 15
+            active = 2;
         } else if (sf < 52F) {
-            active = 3; pitch = sf / 46.0F; // SHE 11
+            active = 3;
         } else if (sf < 57F) {
-            active = 4; pitch = sf / 54.0F; // SHE 7
+            active = 4;
         } else if (sf < 64F) {
-            active = 5; pitch = sf / 60.0F; // SHE 5
+            active = 5;
         } else if (sf < 70F) {
-            active = 6; pitch = sf / 67.0F; // SHE 3
+            active = 6;
         } else {
-            active = 7; pitch = sf / 80.0F; // Sync 1
+            active = 7;
         }
         targetVolume[active] = Math.max(vvvfVolume, IDLE_VOLUME * 0.5F);
-        if (pitch > 0.05F)
-            targetPitch[active] = pitch;
 
         applyRamp();
     }
@@ -176,6 +186,13 @@ public final class VvvfPlayback {
      * effects rather than one machine changing speed.
      */
     private void applyRamp() {
+        if (!rampPrimed) {
+            System.arraycopy(targetVolume, 0, smoothVolume, 0, 8);
+            System.arraycopy(targetPitch, 0, smoothPitch, 0, 8);
+            System.arraycopy(motorTarget, 0, motorSmooth, 0, 2);
+            System.arraycopy(motorPitchTarget, 0, motorPitchSmooth, 0, 2);
+            rampPrimed = true;
+        }
         for (int i = 0; i < 8; i++) {
             smoothVolume[i] += (targetVolume[i] - smoothVolume[i]) * VOLUME_RAMP;
             smoothPitch[i] += (targetPitch[i] - smoothPitch[i]) * PITCH_RAMP;
