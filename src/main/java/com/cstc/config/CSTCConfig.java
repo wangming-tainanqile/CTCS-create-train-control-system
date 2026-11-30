@@ -28,6 +28,13 @@ public final class CSTCConfig {
      * 40 ticks = 2 s.
      */
     public static int atpHoldReleaseTicks = 40;
+    /**
+     * Hard ceiling on how long ATP may suppress a train's throttle. After this
+     * many ticks the throttle is handed back unconditionally and ATP stands
+     * down briefly, so a misread block on a shared graph can never park a train
+     * forever. 0 disables the safety net.
+     */
+    public static int atpMaxHoldTicks = 200;
     /** When true, a slower train asked to give way steers RIGHT into the next siding. */
     public static boolean passingSidingEnabled = true;
     public static boolean debugLogging = false;
@@ -53,6 +60,7 @@ public final class CSTCConfig {
             safetyFactor = getDouble(o, "safetyFactor", safetyFactor);
             stationWarningDistance = getDouble(o, "stationWarningDistance", stationWarningDistance);
             atpHoldReleaseTicks = (int) getDouble(o, "atpHoldReleaseTicks", atpHoldReleaseTicks);
+            atpMaxHoldTicks = (int) getDouble(o, "atpMaxHoldTicks", atpMaxHoldTicks);
             passingSidingEnabled = getBool(o, "passingSidingEnabled", passingSidingEnabled);
             debugLogging = getBool(o, "debugLogging", debugLogging);
         } catch (Exception e) {
@@ -72,6 +80,7 @@ public final class CSTCConfig {
             o.addProperty("safetyFactor", safetyFactor);
             o.addProperty("stationWarningDistance", stationWarningDistance);
             o.addProperty("atpHoldReleaseTicks", atpHoldReleaseTicks);
+            o.addProperty("atpMaxHoldTicks", atpMaxHoldTicks);
             o.addProperty("passingSidingEnabled", passingSidingEnabled);
             o.addProperty("debugLogging", debugLogging);
             Files.createDirectories(FILE.getParent());
