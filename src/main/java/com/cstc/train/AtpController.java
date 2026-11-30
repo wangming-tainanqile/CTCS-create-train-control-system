@@ -81,6 +81,8 @@ public final class AtpController {
     private static final Map<UUID, Double> LAST_TARGET = new HashMap<>();
     /** Set in the STOP branch when ATP itself writes targetSpeed = 0. */
     private static final Map<UUID, Boolean> ATP_ZEROED_LAST_TICK = new HashMap<>();
+    /** Last scanAhead diagnostics per train, surfaced in the [ATP] log line. */
+    private static final Map<UUID, String> SCAN_DIAG = new HashMap<>();
 
     private record HoldState(UUID obstacle, long since) {
     }
@@ -597,33 +599,50 @@ public final class AtpController {
         double closest = Double.MAX_VALUE;
         Train closestOwner = null;
         double travelled = 0;
+        // The navigation selector is stateful: each travel() call can consume
+        // an entry from its internal currentPath copy. Probing direction with
+        // the SAME selector/scout and then hand-restoring 4 fields corrupted
+        // both the scout (travel mutates blocked/other internal state) and the
+        // selector, which left scanAhead blind to every obstacle (all INF).
+        // Use a throwaway scout + a fresh selector for the direction probe.
         TravellingPoint.ITrackSelector selector = train.navigation != null
                 ? train.navigation.controlSignalScout()
                 : (g, pairs) -> pairs.getSecond().get(0);
+
+        int edgesVisited = 0;
+        int obstaclesSeen = 0;
 
         for (int i = 0; i < 64 && travelled <= scanDist; i++) {
             TrackEdge currentEdge = scout.edge;
             if (currentEdge == null)
                 break;
+            edgesVisited++;
 
             double p0 = scout.position;
             var n1 = scout.node1;
             var n2 = scout.node2;
             var e0 = scout.edge;
 
-            scout.travel(graph, 0.1, selector,
-                    scout.ignoreEdgePoints(), scout.ignoreTurns());
-            boolean towardsNode2 = (scout.edge == e0 && scout.position > p0) || (scout.edge != e0 && n2 != n1);
-
-            scout.position = p0;
-            scout.node1 = n1;
-            scout.node2 = n2;
-            scout.edge = e0;
+            // Direction probe on a disposable scout with its own selector.
+            TravellingPoint probe = new TravellingPoint();
+            probe.node1 = n1;
+            probe.node2 = n2;
+            probe.edge = e0;
+            probe.position = p0;
+            TravellingPoint.ITrackSelector probeSelector = train.navigation != null
+                    ? train.navigation.controlSignalScout()
+                    : (g, pairs) -> pairs.getSecond().get(0);
+            probe.travel(graph, 0.1, probeSelector,
+                    probe.ignoreEdgePoints(), probe.ignoreTurns());
+            boolean towardsNode2 = (probe.edge == e0 && probe.position > p0)
+                    || (probe.edge != e0 && n2 != n1);
 
             double length = currentEdge.getLength();
             double toEnd = towardsNode2 ? (length - scout.position) : scout.position;
 
             List<TrackObstacle> obstacles = occupancy.get(currentEdge);
+            if (obstacles != null)
+                obstaclesSeen += obstacles.size();
             if (obstacles != null) {
                 for (TrackObstacle obstacle : obstacles) {
                     if (ignoreTrainId != null && ignoreTrainId.equals(obstacle.owner().id))
@@ -652,6 +671,8 @@ public final class AtpController {
             TrackNode aheadNode = towardsNode2 ? n2 : n1;
             if (CSTCConfig.atpBrakeForLineEnd
                     && !hasContinuation(graph, currentEdge, aheadNode)) {
+                SCAN_DIAG.put(train.id, "lineEnd edges=" + edgesVisited + " obs=" + obstaclesSeen
+                        + " trav=" + fmtDist(travelled));
                 return new ScanResult(travelled + Math.max(0, toEnd), null);
             }
 
@@ -661,6 +682,8 @@ public final class AtpController {
                 break;
             travelled += Math.abs(moved);
         }
+        SCAN_DIAG.put(train.id, "edges=" + edgesVisited + " obs=" + obstaclesSeen
+                + " trav=" + fmtDist(travelled));
         return closest < Double.MAX_VALUE ? new ScanResult(closest, closestOwner) : CLEAR_SCAN;
     }
 
@@ -689,14 +712,15 @@ public final class AtpController {
             String head = train.name != null ? train.name.getString() : "?";
             GlobalStation dest = train.navigation == null ? null : train.navigation.destination;
             String destStr = dest == null ? "none" : dest.name + "@" + AtpController.fmtDist(train.navigation.distanceToDestination);
-            CSTCMod.LOGGER.info("[ATP] {} {} zone={} dist={} limit={} speed={}kmh target={}kmh dest={} yield={} aside={} held={} atp={} sched={}",
+            CSTCMod.LOGGER.info("[ATP] {} {} zone={} dist={} limit={} speed={}kmh target={}kmh dest={} yield={} aside={} held={} atp={} scan={} sched={}",
                     head, train.id, status.zone,
                     AtpController.fmtDist(status.distance),
                     AtpController.fmtLimit(status.limitKmh),
                     String.format("%.1f", Math.abs(train.speed) * 72),
                     String.format("%.1f", Math.abs(train.targetSpeed) * 72),
                     destStr, yielding, passingAside, HELD_TARGET.containsKey(train.id),
-                    TrainModules.hasAtp(train, level), describeSchedule(train));
+                    TrainModules.hasAtp(train, level),
+                    SCAN_DIAG.getOrDefault(train.id, "-"), describeSchedule(train));
         }
         LATEST_STATUS.put(train.id, status);
         Long last = LAST_STATUS_SEND.get(train.id);
