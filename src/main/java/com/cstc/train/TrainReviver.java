@@ -2,6 +2,7 @@ package com.cstc.train;
 
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Carriage;
+import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.entity.TravellingPoint.IEdgePointListener;
@@ -17,7 +18,9 @@ import net.createmod.catnip.data.Couple;
 import net.createmod.catnip.data.Pair;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction.AxisDirection;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.apache.commons.lang3.mutable.MutableBoolean;
 import org.apache.commons.lang3.mutable.MutableInt;
@@ -167,6 +170,14 @@ public final class TrainReviver {
         for (Carriage carriage : train.carriages)
             carriage.updateContraptionAnchors();
 
+        // Recomputing anchors is not enough: Create normally aligns the visible
+        // carriage entity on its next tick, but a ghost train's entity can be
+        // sitting in an unloaded chunk thousands of blocks away. That tick never
+        // happens, so the train stays invisible at its old coordinates even
+        // though its rails and anchors are correct. Force the entity to the new
+        // anchor now and preload the destination chunk.
+        forceEntityPositions(train, level);
+
         train.status.successfulMigration();
         train.collectInitiallyOccupiedSignalBlocks();
 
@@ -184,5 +195,34 @@ public final class TrainReviver {
 
         return new Result(true, "已重定位到 " + pos.toShortString()
                 + "（距目标 " + String.format("%.0f", cand.dist()) + "m，时刻表已暂停停稳）");
+    }
+
+    /**
+     * Carriage anchors are recomputed by {@code updateContraptionAnchors()}, but
+     * the actual entity is aligned later in {@code CarriageContraptionEntity#tick}.
+     * A relocated ghost train may have its entity in a completely unloaded chunk,
+     * so that tick never runs and the visible carriage never appears at the new
+     * rails. Move every live entity to its freshly computed anchor and preload
+     * the destination chunk so the server registers the new position.
+     */
+    private static void forceEntityPositions(Train train, ServerLevel level) {
+        for (Carriage carriage : train.carriages) {
+            for (ResourceKey<Level> dimension : carriage.getPresentDimensions()) {
+                Carriage.DimensionalCarriageEntity dce = carriage.getDimensionalIfPresent(dimension);
+                if (dce == null || dce.positionAnchor == null)
+                    continue;
+                CarriageContraptionEntity entity = dce.entity == null ? null : dce.entity.get();
+                if (entity == null)
+                    continue;
+
+                // Load the destination chunk before moving the entity so the
+                // chunk tracking logic sees it in the new location on next tick.
+                level.getChunkAt(BlockPos.containing(dce.positionAnchor));
+                entity.setPos(dce.positionAnchor);
+                entity.xo = dce.positionAnchor.x;
+                entity.yo = dce.positionAnchor.y;
+                entity.zo = dce.positionAnchor.z;
+            }
+        }
     }
 }
