@@ -32,8 +32,15 @@ public final class DispatchWatcher {
     private static final int FIRST_DUMP_TICKS = 100;
     /** How often the dump is repeated. 200 ticks = 10 s. */
     private static final int REPEAT_TICKS = 200;
+    /**
+     * Ticks after world start before dead train records are swept (20 s). Waits
+     * that long so every train, including ones whose chunks load late, has had a
+     * chance to restore its carriages.
+     */
+    private static final int PURGE_TICKS = 400;
 
     private static int ticks;
+    private static boolean purgeDone;
     private static final Map<UUID, String> LAST_VERDICT = new HashMap<>();
 
     private DispatchWatcher() {
@@ -42,17 +49,27 @@ public final class DispatchWatcher {
     @SubscribeEvent
     public static void onServerStarted(ServerStartedEvent event) {
         ticks = 0;
+        purgeDone = false;
         LAST_VERDICT.clear();
     }
 
     @SubscribeEvent
     public static void onTick(ServerTickEvent.Post event) {
-        if (!CSTCConfig.debugLogging)
-            return;
         MinecraftServer server = event.getServer();
         if (server.getTickCount() % 20 != 0)
             return; // cheap gate: this handler only acts once per second
         ticks += 20;
+
+        // Dead-train purging is deliberately NOT automatic. A NO_GRAPH record is
+        // not proof that the player wants the train gone - it may simply be a
+        // detached carriage they intend to reassemble. Purging here silently
+        // deletes their train from the save, so it is only available through an
+        // explicit command. Keep the timer fields inert to avoid re-introducing
+        // this by accident.
+        // if (!purgeDone && ticks >= PURGE_TICKS) { ... TrainPurge.purgeDead(...) }
+
+        if (!CSTCConfig.debugLogging)
+            return;
         if (ticks < FIRST_DUMP_TICKS || (ticks - FIRST_DUMP_TICKS) % REPEAT_TICKS != 0)
             return;
         if (Create.RAILWAYS == null || Create.RAILWAYS.trains == null || Create.RAILWAYS.trains.isEmpty())

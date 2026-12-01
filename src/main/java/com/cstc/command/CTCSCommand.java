@@ -36,6 +36,13 @@ public final class CTCSCommand {
                     ServerPlayer player = ctx.getSource().getPlayerOrException();
                     reattach(player);
                     return 1;
+                }))
+                .then(Commands.literal("purge").executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    int n = com.cstc.train.TrainPurge.purgeDead(player.serverLevel());
+                    say(player, n == 0 ? "§e没有可清理的残骸列车。"
+                            : "§a已清理 " + n + " 列无实体、无轨道点的残骸记录。");
+                    return 1;
                 })));
     }
 
