@@ -5,6 +5,8 @@ import com.cstc.config.CSTCConfig;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction.AxisDirection;
 import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -41,6 +43,7 @@ public final class DispatchWatcher {
 
     private static int ticks;
     private static boolean purgeDone;
+    private static boolean reviveDone;
     private static final Map<UUID, String> LAST_VERDICT = new HashMap<>();
 
     private DispatchWatcher() {
@@ -50,6 +53,7 @@ public final class DispatchWatcher {
     public static void onServerStarted(ServerStartedEvent event) {
         ticks = 0;
         purgeDone = false;
+        reviveDone = false;
         LAST_VERDICT.clear();
     }
 
@@ -67,6 +71,14 @@ public final class DispatchWatcher {
         // explicit command. Keep the timer fields inert to avoid re-introducing
         // this by accident.
         // if (!purgeDone && ticks >= PURGE_TICKS) { ... TrainPurge.purgeDead(...) }
+
+        // ONE-TIME migration of the three ghost trains COMPLETED and verified on
+        // 2026-12-01 (all der=0, parked on the long rail near the player). The
+        // automatic call is permanently disabled now - re-running it every world
+        // start would yank the trains back to fixed positions if the player has
+        // since driven them elsewhere. Manual /ctcs fix revive remains available.
+        // if (!reviveDone && ticks >= 60) { ... autoRevive(server) ... }
+        reviveDone = true;
 
         if (!CSTCConfig.debugLogging)
             return;
@@ -93,5 +105,33 @@ public final class DispatchWatcher {
             }
         }
         LAST_VERDICT.keySet().removeIf(id -> !Create.RAILWAYS.trains.containsKey(id));
+    }
+
+    /** One-time migration of the three derailed ghost trains onto clear rails. */
+    private static void autoRevive(MinecraftServer server) {
+        if (Create.RAILWAYS == null || Create.RAILWAYS.trains == null)
+            return;
+        // Target coordinates are REAL world coordinates (TrackNodeLocation divides
+        // saved Pos by 2). A 560m clear stretch of y=95 track runs from x10096 to
+        // x10656 at z~10220. Space the three trains 130m apart so each has enough
+        // rail to lay out without stress derail: 5-6 car trains need ~100-120m.
+        String[][] targets = {
+                {"9a39ab85", "10220", "95", "10220"},
+                {"4300c875", "10350", "95", "10220"},
+                {"4df9afc4", "10480", "95", "10220"},
+        };
+        for (String[] tgt : targets) {
+            Train found = null;
+            for (Train t : Create.RAILWAYS.trains.values())
+                if (t.id.toString().replace("-", "").startsWith(tgt[0])) { found = t; break; }
+            if (found == null) { CSTCMod.LOGGER.warn("[REVIVE] {} not found", tgt[0]); continue; }
+            String name = found.name != null ? found.name.getString() : tgt[0];
+            // Re-run for all three targets even if not derailed: some carry stale
+            // hand-edited wheel-point NBT from earlier attempts, so re-anchor them
+            // with Create's own traversal math regardless of the derailed flag.
+            BlockPos pos = new BlockPos(Integer.parseInt(tgt[1]), Integer.parseInt(tgt[2]), Integer.parseInt(tgt[3]));
+            var result = TrainReviver.revive(found, server.overworld(), pos, AxisDirection.NEGATIVE);
+            CSTCMod.LOGGER.info("[REVIVE] {} -> {}: {}", name, pos.toShortString(), result.message());
+        }
     }
 }

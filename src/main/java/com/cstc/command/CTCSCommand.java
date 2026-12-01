@@ -10,6 +10,7 @@ import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.signal.SignalEdgeGroup;
 import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -43,6 +44,11 @@ public final class CTCSCommand {
                     say(player, n == 0 ? "§e没有可清理的残骸列车。"
                             : "§a已清理 " + n + " 列无实体、无轨道点的残骸记录。");
                     return 1;
+                }))
+                .then(Commands.literal("revive").executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    revive(player);
+                    return 1;
                 })));
     }
 
@@ -71,6 +77,41 @@ public final class CTCSCommand {
             say(player, "§e没有可修复的列车。若仍有车卡在轨道上，只能拆掉重新组装。");
         else
             say(player, "§a已修复 " + fixed + " 列；若时刻表仍在暂停，用列车电脑重新派车。");
+    }
+
+    /**
+     * Relocate the known ghost trains (G1/G3/unnamed) onto a clear straight rail
+     * using Create's own relocator math, so wheel spacing is guaranteed valid.
+     */
+    private static void revive(ServerPlayer player) {
+        if (Create.RAILWAYS == null || Create.RAILWAYS.trains == null) {
+            say(player, "§e服务端当前没有列车。");
+            return;
+        }
+        // Known ghost train id prefixes and target rail positions (x, y, z, facing).
+        String[][] targets = {
+                {"9a39ab85", "18800", "96", "20495", "NEGATIVE"},
+                {"4300c875", "18600", "96", "20495", "NEGATIVE"},
+                {"4df9afc4", "18400", "96", "20495", "NEGATIVE"},
+        };
+        say(player, "§b[CTCS] 用 Create 原生重定位把幽灵车放回轨道：");
+        int ok = 0;
+        for (String[] tgt : targets) {
+            String idPrefix = tgt[0];
+            Train found = null;
+            for (Train t : Create.RAILWAYS.trains.values()) {
+                if (t.id.toString().replace("-", "").startsWith(idPrefix)) { found = t; break; }
+            }
+            if (found == null) { say(player, "§c  ✗ " + idPrefix + " — 找不到列车"); continue; }
+            String name = found.name != null ? found.name.getString() : idPrefix;
+            BlockPos pos = new BlockPos(Integer.parseInt(tgt[1]), Integer.parseInt(tgt[2]), Integer.parseInt(tgt[3]));
+            var dir = "POSITIVE".equals(tgt[4]) ? net.minecraft.core.Direction.AxisDirection.POSITIVE
+                    : net.minecraft.core.Direction.AxisDirection.NEGATIVE;
+            var result = com.cstc.train.TrainReviver.revive(found, player.serverLevel(), pos, dir);
+            say(player, (result.ok() ? "§a  ✓ " : "§c  ✗ ") + name + " — " + result.message());
+            if (result.ok()) ok++;
+        }
+        say(player, ok == 0 ? "§e没有列车被重定位。" : "§a已重定位 " + ok + " 列；到坐标附近查看，或跑 /ctcs fix 看状态。");
     }
 
     private static void fix(ServerPlayer player) {
