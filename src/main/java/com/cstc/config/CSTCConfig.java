@@ -14,7 +14,7 @@ import java.nio.file.Path;
  */
 public final class CSTCConfig {
 
-    public static boolean hudEnabled = false;
+    public static boolean hudEnabled = true;
     public static boolean atpEnabled = true;
     public static double maxScanDistance = 160.0;
     public static double slowdownDistance = 70.0;

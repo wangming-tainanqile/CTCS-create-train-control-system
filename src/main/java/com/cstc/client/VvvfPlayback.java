@@ -26,8 +26,8 @@ public final class VvvfPlayback {
 
     /** Audible over wheel noise while seated, without drowning the game. */
     private static final float MASTER_VOLUME = 0.48F;
-    /** Quiet inverter hum while the powered train is parked. */
-    private static final float IDLE_VOLUME = MASTER_VOLUME * 0.10F;
+    /** Audible inverter hum while the powered train is parked. */
+    private static final float IDLE_VOLUME = MASTER_VOLUME * 0.28F;
 
     private final CarriageContraptionEntity entity;
     private final boolean layered;
@@ -117,9 +117,10 @@ public final class VvvfPlayback {
         if (!layered) {
             if (single != null) {
                 single.setLocation(x, y, z);
-                // Diesel / steam / custom loops must go quiet when the train is
-                // parked. A constant full-volume loop was audible everywhere.
-                single.setVolume(MASTER_VOLUME * Math.min(1.0F, speedKmh / 8.0F) * distanceGain);
+                // Keep a small idle rumble when parked so a powered train still
+                // sounds alive, but scale up quickly once it starts moving.
+                float motion = Math.min(1.0F, speedKmh / 8.0F);
+                single.setVolume(MASTER_VOLUME * Math.max(0.08F, motion) * distanceGain);
             }
             return;
         }
