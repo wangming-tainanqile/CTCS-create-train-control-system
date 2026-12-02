@@ -82,6 +82,8 @@ public final class TrainAudioTicker {
     private static final Set<UUID> SPEED_REPORTED = new HashSet<>();
     /** One-line, once-per-train diagnostics so a silent train can be traced. */
     private static final Set<UUID> SEEN_REPORTED = new HashSet<>();
+    /** Once-per-train wind diagnostic during /ctcs fix, for the current pass-by. */
+    private static final Set<UUID> WIND_REPORTED = new HashSet<>();
 
     /** Set by /ctcs fix: send one-shot diagnostics to the player's chat, not latest.log. */
     private static boolean reportToChat = false;
@@ -95,6 +97,7 @@ public final class TrainAudioTicker {
         stopAll();
         SEEN_REPORTED.clear();
         SPEED_REPORTED.clear();
+        WIND_REPORTED.clear();
         reportToChat = true;
         reportTicks = 100;
         // Audible proof that the sound pipeline works at all: if this beep is
@@ -237,6 +240,18 @@ public final class TrainAudioTicker {
                 report(String.format("§a[CTCS] 已启动%s音效：列车 %s（运行音=%d，起步音=%d）",
                         wantVvvf ? "VVVF " : "", id, runSound, startSound));
             }
+            // One-shot wind diagnostic so "I heard no wind" can be traced to
+            // the actual cause: not moving, sitting inside, too far, or muted.
+            if (reportToChat && speedKmh > 3F && WIND_REPORTED.add(id)) {
+                float low = Mth.clamp((speedKmh - 15F) / 75F, 0F, 1F);
+                low *= low;
+                float high = Mth.clamp((speedKmh - 55F) / 85F, 0F, 1F);
+                high *= high;
+                report(String.format("§e[CTCS] 风声诊断：列车 %s，速度 %.0f km/h，%s，"
+                                + "低层 %.0f%%，高层 %.0f%%，距离衰减 %.0f%%",
+                        id, speedKmh, ridden ? "车内(风声关闭)" : "车外",
+                        low * 100F, high * 100F, gain * 100F));
+            }
             // Non-layered loops have no low-pass twin; tell them the occlusion
             // was already handled by the gain curve above.
             playback.update(speedKmh, gain, doppler, wantVvvf ? muffle : 0F, ridden,
@@ -372,6 +387,7 @@ public final class TrainAudioTicker {
         SMOOTH_DOPPLER.remove(id);
         SMOOTH_GAIN.remove(id);
         SPEED_REPORTED.remove(id);
+        WIND_REPORTED.remove(id);
     }
 
     private static void stopAll() {

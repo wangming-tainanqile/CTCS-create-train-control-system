@@ -30,10 +30,12 @@ public final class VvvfPlayback {
     /** Audible inverter hum while the powered train is parked. */
     private static final float IDLE_VOLUME = MASTER_VOLUME * 0.28F;
     /**
-     * Aerodynamic wind ceiling. Deliberately below the traction layers: the
-     * motor is the train's voice, the wind is only the air it pushes aside.
+     * Aerodynamic wind ceiling. Close to the traction layers at speed: real
+     * high-speed pass-bys are wind-dominated. The wind sample is broadband
+     * noise with a low RMS (~0.22), so it needs a higher volume number than
+     * the pitched motor loops to be audible at all.
      */
-    private static final float WIND_VOLUME = 0.30F;
+    private static final float WIND_VOLUME = 0.50F;
 
     private final CarriageContraptionEntity entity;
     private final boolean layered;
@@ -170,13 +172,14 @@ public final class VvvfPlayback {
             windTarget[0] = 0F;
             windTarget[1] = 0F;
         } else {
-            // Wind scales with speed, steeply: real aerodynamic noise grows
-            // roughly with v^4-v^6, so a linear ramp sounds wrong. Low air
-            // stirs first, the bright rushing edge only arrives at speed.
-            float lowLevel = Mth.clamp(speedKmh / 110F, 0F, 1F);
-            lowLevel = lowLevel * lowLevel * lowLevel;
-            float highLevel = Mth.clamp((speedKmh - 70F) / 110F, 0F, 1F);
-            highLevel = highLevel * highLevel * highLevel;
+            // Wind scales with speed, but a cubic curve pushed the audible
+            // range so high that ordinary line speeds were effectively silent.
+            // Quadratic keeps the v^2-ish growth while staying hearable from
+            // ~30 km/h. Low air stirs first; the bright edge arrives later.
+            float lowLevel = Mth.clamp((speedKmh - 15F) / 75F, 0F, 1F);
+            lowLevel = lowLevel * lowLevel;
+            float highLevel = Mth.clamp((speedKmh - 55F) / 85F, 0F, 1F);
+            highLevel = highLevel * highLevel;
             // `gain` already carries the overall occlusion attenuation; these
             // extra factors only tilt the wind spectrum (walls eat the hiss first).
             windTarget[0] = WIND_VOLUME * lowLevel * distanceGain * (1F - 0.15F * occlusion);
