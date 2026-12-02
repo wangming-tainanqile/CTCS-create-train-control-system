@@ -146,7 +146,7 @@ public final class VvvfPlayback {
         windHigh.stopSound();
     }
 
-    public void update(float speedKmh, float gain, float doppler, float muffle,
+    public void update(float speedKmh, float gain, float doppler, float muffle, boolean inside,
                        double x, double y, double z) {
         // NOTE: do NOT check entity.isRemoved() here. Client-side rendered
         // carriage entities can report removed transiently, which previously
@@ -158,21 +158,30 @@ public final class VvvfPlayback {
         // 0 = open air (normal layers), 1 = buried behind walls (low-pass twins).
         float occlusion = Math.max(0F, Math.min(1F, muffle));
 
-        // ---- Aerodynamic wind: common to every power type -------------------
+        // ---- Aerodynamic wind: OUTSIDE listener only ------------------------
+        // A passenger inside a carriage is insulated from the airflow; wind is
+        // what a bystander hears as the train tears past. Ridden trains keep
+        // their traction sound but get zero wind, regardless of speed.
         // No pitched content, so a pass-by reads as a rising/falling whoosh
-        // instead of another note layered on the inverter. Both bands are
-        // driven by the same authoritative speed used for the traction pitch.
-        // Low air appears first (~25 km/h), the bright edge only at speed.
+        // instead of another note layered on the inverter.
         windLow.setLocation(x, y, z);
         windHigh.setLocation(x, y, z);
-        float lowLevel = Mth.clamp((speedKmh - 25F) / 95F, 0F, 1F);
-        lowLevel = (float) Math.pow(lowLevel, 1.3);
-        float highLevel = Mth.clamp((speedKmh - 70F) / 110F, 0F, 1F);
-        highLevel = highLevel * highLevel;
-        // `gain` already carries the overall occlusion attenuation; these
-        // extra factors only tilt the wind spectrum (walls eat the hiss first).
-        windTarget[0] = WIND_VOLUME * lowLevel * distanceGain * (1F - 0.15F * occlusion);
-        windTarget[1] = WIND_VOLUME * highLevel * distanceGain * (1F - 0.55F * occlusion);
+        if (inside) {
+            windTarget[0] = 0F;
+            windTarget[1] = 0F;
+        } else {
+            // Wind scales with speed, steeply: real aerodynamic noise grows
+            // roughly with v^4-v^6, so a linear ramp sounds wrong. Low air
+            // stirs first, the bright rushing edge only arrives at speed.
+            float lowLevel = Mth.clamp(speedKmh / 110F, 0F, 1F);
+            lowLevel = lowLevel * lowLevel * lowLevel;
+            float highLevel = Mth.clamp((speedKmh - 70F) / 110F, 0F, 1F);
+            highLevel = highLevel * highLevel * highLevel;
+            // `gain` already carries the overall occlusion attenuation; these
+            // extra factors only tilt the wind spectrum (walls eat the hiss first).
+            windTarget[0] = WIND_VOLUME * lowLevel * distanceGain * (1F - 0.15F * occlusion);
+            windTarget[1] = WIND_VOLUME * highLevel * distanceGain * (1F - 0.55F * occlusion);
+        }
         // Noise has no fundamental, so only a gentle Doppler tilt is useful.
         float windPass = 1F + (passBy - 1F) * 0.5F;
         windPitchTarget[0] = windPass;

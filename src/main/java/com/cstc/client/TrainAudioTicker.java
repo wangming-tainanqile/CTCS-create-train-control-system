@@ -239,7 +239,7 @@ public final class TrainAudioTicker {
             }
             // Non-layered loops have no low-pass twin; tell them the occlusion
             // was already handled by the gain curve above.
-            playback.update(speedKmh, gain, doppler, wantVvvf ? muffle : 0F,
+            playback.update(speedKmh, gain, doppler, wantVvvf ? muffle : 0F, ridden,
                     source.x, source.y, source.z);
         }
 
