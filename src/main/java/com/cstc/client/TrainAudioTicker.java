@@ -48,25 +48,29 @@ import java.util.UUID;
 public final class TrainAudioTicker {
 
     /**
-     * Distance fade band. Full volume inside NEAR_DIST, smoothly down to silence
-     * at FAR_DIST, then stop. Replaces the old hard 64/96 m gate, which simply
-     * cut the sound off and read as "volume drops all of a sudden".
+     * Distance fade band. Full volume only very close (NEAR_DIST), fading out
+     * at FAR_DIST, then stop. The old 12 m near band reached full volume too
+     * early: while a train ran the last few metres towards the listener the
+     * loudness stopped changing and only the Doppler pitch moved, so a pass-by
+     * read as "low to high sweep" instead of "quiet to loud to quiet".
      */
-    private static final double NEAR_DIST = 12.0;
-    private static final double FAR_DIST = 96.0;
+    private static final double NEAR_DIST = 4.0;
+    private static final double FAR_DIST = 130.0;
     private static final double STOP_DIST_SQ = FAR_DIST * FAR_DIST;
     /** Carriages this far out still pull the acoustic centre of the train. */
     private static final double PROBE_DIST = 200.0;
     private static final double PROBE_DIST_SQ = PROBE_DIST * PROBE_DIST;
 
     /**
-     * Not the real 343 m/s: at Minecraft scale a true Doppler sweep makes the
-     * motor tone leap an octave at line speed. This keeps the direction and the
-     * "rises then falls" shape of a pass-by while staying musical.
+     * Deliberately much higher than the real 343 m/s. At Minecraft scale a
+     * strong Doppler shift dominates the whole pass-by: the pitch climbs from
+     * low to high as the train approaches, which reads as an inverter sweeping
+     * rather than as a train getting louder. Keep the direction and the
+     * "up then down" shape, but at roughly +/-8% so loudness carries the event.
      */
-    private static final double SOUND_SPEED = 520.0;
-    /** Closure rate cap, in m/s (~324 km/h) - protects against position glitches. */
-    private static final double MAX_RADIAL = 90.0;
+    private static final double SOUND_SPEED = 700.0;
+    /** Closure rate cap, in m/s (~198 km/h) - protects against position glitches. */
+    private static final double MAX_RADIAL = 55.0;
 
     private static final Map<UUID, VvvfPlayback> PLAYBACKS = new HashMap<>();
     private static final Map<UUID, String> SOUND_KEYS = new HashMap<>();
@@ -263,7 +267,7 @@ public final class TrainAudioTicker {
                 radial = Math.copySign(MAX_RADIAL, radial);
             // f' = f * c / (c - v): v > 0 while closing in.
             target = (float) (SOUND_SPEED / (SOUND_SPEED - radial));
-            target = Mth.clamp(target, 0.78F, 1.30F);
+            target = Mth.clamp(target, 0.90F, 1.10F);
         }
         float smoothed = SMOOTH_DOPPLER.getOrDefault(id, 1F);
         smoothed += (target - smoothed) * 0.12F;
@@ -313,8 +317,11 @@ public final class TrainAudioTicker {
     }
 
     /**
-     * Smooth distance loudness. Uses a cosine ease so the transition is gentle
-     * at both ends (no audible "step" when crossing the near threshold).
+     * Smooth distance loudness with a steep near-field slope. Inverse-square
+     * would be physically right but reaches full volume basically at contact
+     * and is inaudible change beyond ~20 m; the cosine ease used before was
+     * flat inside 12 m. This curve keeps changing all the way in, so an
+     * approaching train grows steadily louder instead of merely changing pitch.
      */
     private static float distanceGain(double dist) {
         if (dist <= NEAR_DIST)
@@ -322,7 +329,9 @@ public final class TrainAudioTicker {
         if (dist >= FAR_DIST)
             return 0F;
         double t = (dist - NEAR_DIST) / (FAR_DIST - NEAR_DIST);
-        return (float) (0.5 + 0.5 * Math.cos(Math.PI * t));
+        // pow 0.7 rises quickly at first then keeps climbing gently towards
+        // the listener - no plateau over the last few blocks.
+        return (float) Math.pow(1.0 - t, 0.7);
     }
 
     private static SoundEvent plainSound(int runSound, String customId) {
