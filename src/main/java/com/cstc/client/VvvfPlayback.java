@@ -7,6 +7,7 @@ import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 
 import java.util.Arrays;
 
@@ -28,6 +29,11 @@ public final class VvvfPlayback {
     private static final float MASTER_VOLUME = 0.48F;
     /** Audible inverter hum while the powered train is parked. */
     private static final float IDLE_VOLUME = MASTER_VOLUME * 0.28F;
+    /**
+     * Aerodynamic wind ceiling. Deliberately below the traction layers: the
+     * motor is the train's voice, the wind is only the air it pushes aside.
+     */
+    private static final float WIND_VOLUME = 0.30F;
 
     private final CarriageContraptionEntity entity;
     private final boolean layered;
@@ -41,6 +47,17 @@ public final class VvvfPlayback {
      */
     private final LoopingPlayback vvvfMuffled;
     private final LoopingPlayback motorMuffled;
+    /**
+     * Wind is common to ALL power types (electric, diesel, steam) and is
+     * created outside the layered/single split below. Low = body airflow,
+     * high = bright rushing edge that only appears at speed.
+     */
+    private final LoopingPlayback windLow;
+    private final LoopingPlayback windHigh;
+    private final float[] windTarget = new float[2];
+    private final float[] windSmooth = new float[2];
+    private final float[] windPitchTarget = { 1F, 1F };
+    private final float[] windPitchSmooth = { 1F, 1F };
     /**
      * Per-layer volume/pitch ramp state. Handing a band straight to the sound
      * engine makes every gear change a click; real inverters glide between
@@ -72,6 +89,7 @@ public final class VvvfPlayback {
     private boolean ended;
     /** First update snaps to target instead of sliding up from pitch 1.0. */
     private boolean rampPrimed;
+    private boolean windPrimed;
     /** Smooth distance-based loudness from TrainAudioTicker (0..1). */
     private float distanceGain = 1F;
 
@@ -103,6 +121,10 @@ public final class VvvfPlayback {
             vvvfMuffled = null;
             motorMuffled = null;
         }
+        windLow = new LoopingPlayback(CSTCMod.WIND_LOW.get());
+        windHigh = new LoopingPlayback(CSTCMod.WIND_HIGH.get());
+        Minecraft.getInstance().getSoundManager().play(windLow);
+        Minecraft.getInstance().getSoundManager().play(windHigh);
     }
 
     public static VvvfPlayback vvvf(CarriageContraptionEntity entity) {
@@ -120,6 +142,8 @@ public final class VvvfPlayback {
         if (vvvfMuffled != null) vvvfMuffled.stopSound();
         if (motorMuffled != null) motorMuffled.stopSound();
         if (single != null) single.stopSound();
+        windLow.stopSound();
+        windHigh.stopSound();
     }
 
     public void update(float speedKmh, float gain, float doppler, float muffle,
@@ -133,6 +157,27 @@ public final class VvvfPlayback {
         float passBy = Math.max(0.5F, Math.min(1.6F, doppler));
         // 0 = open air (normal layers), 1 = buried behind walls (low-pass twins).
         float occlusion = Math.max(0F, Math.min(1F, muffle));
+
+        // ---- Aerodynamic wind: common to every power type -------------------
+        // No pitched content, so a pass-by reads as a rising/falling whoosh
+        // instead of another note layered on the inverter. Both bands are
+        // driven by the same authoritative speed used for the traction pitch.
+        // Low air appears first (~25 km/h), the bright edge only at speed.
+        windLow.setLocation(x, y, z);
+        windHigh.setLocation(x, y, z);
+        float lowLevel = Mth.clamp((speedKmh - 25F) / 95F, 0F, 1F);
+        lowLevel = (float) Math.pow(lowLevel, 1.3);
+        float highLevel = Mth.clamp((speedKmh - 70F) / 110F, 0F, 1F);
+        highLevel = highLevel * highLevel;
+        // `gain` already carries the overall occlusion attenuation; these
+        // extra factors only tilt the wind spectrum (walls eat the hiss first).
+        windTarget[0] = WIND_VOLUME * lowLevel * distanceGain * (1F - 0.15F * occlusion);
+        windTarget[1] = WIND_VOLUME * highLevel * distanceGain * (1F - 0.55F * occlusion);
+        // Noise has no fundamental, so only a gentle Doppler tilt is useful.
+        float windPass = 1F + (passBy - 1F) * 0.5F;
+        windPitchTarget[0] = windPass;
+        windPitchTarget[1] = windPass;
+
         // Speed comes from TrainAudioTicker, which prefers the server's
         // authoritative reading. Carriage.train is null on the client
         // (Create.RAILWAYS.trains is server only), so it cannot be read here.
@@ -151,6 +196,7 @@ public final class VvvfPlayback {
                 float engine = 0.9F + 0.3F * Math.min(1.0F, speedKmh / 80.0F);
                 single.setPitch(passBy * engine);
             }
+            applyWindRamp();
             return;
         }
 
@@ -265,6 +311,31 @@ public final class VvvfPlayback {
             LoopingPlayback twin = i == 0 ? vvvfMuffled : motorMuffled;
             twin.setVolume(muffledSmooth[i]);
             twin.setPitch(muffledPitchSmooth[i]);
+        }
+        applyWindRamp();
+    }
+
+    /** Ease the two wind bands; called from both the layered and plain paths. */
+    private void applyWindRamp() {
+        // Own primed flag: the plain (diesel/steam/custom) path never calls
+        // applyRamp(), so sharing `rampPrimed` would freeze wind at frame one.
+        if (!windPrimed) {
+            System.arraycopy(windTarget, 0, windSmooth, 0, 2);
+            System.arraycopy(windPitchTarget, 0, windPitchSmooth, 0, 2);
+            for (int i = 0; i < 2; i++) {
+                LoopingPlayback band = i == 0 ? windLow : windHigh;
+                band.setVolume(windSmooth[i]);
+                band.setPitch(windPitchSmooth[i]);
+            }
+            windPrimed = true;
+            return;
+        }
+        for (int i = 0; i < 2; i++) {
+            windSmooth[i] += (windTarget[i] - windSmooth[i]) * VOLUME_RAMP;
+            windPitchSmooth[i] += (windPitchTarget[i] - windPitchSmooth[i]) * PITCH_RAMP;
+            LoopingPlayback band = i == 0 ? windLow : windHigh;
+            band.setVolume(windSmooth[i]);
+            band.setPitch(windPitchSmooth[i]);
         }
     }
 

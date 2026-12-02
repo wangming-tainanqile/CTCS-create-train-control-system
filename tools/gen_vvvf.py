@@ -221,6 +221,27 @@ def build_muffled(source, cutoff_hz):
     return out / (peak + 1e-9) if peak > 1e-9 else out
 
 
+def build_wind(seed, lo, hi, tilt, center=None):
+    """Aerodynamic / run wind: broadband hiss with a slow gust envelope.
+
+    Unlike the inverter loops this has no pitched component - a pass-by wind
+    should read as a whoosh, not a note. Two layers are generated:
+      * low  - body of the air moving around the cars (rumble + mid hiss)
+      * high - the bright edge that only appears at speed
+    Both are loop-safe band noise (FFT-shaped, so the buffer is periodic) with
+    a 0.5 Hz breathing envelope, and every partial is on the 0.5 Hz grid.
+    """
+    base = band_noise(seed, lo, hi, tilt=tilt, edge=0.2)
+    if center is not None:
+        base = emphasise(base, center * 0.55, center * 1.8, 1.25)
+    # 0.5 Hz and 1.0 Hz both divide the 2 s buffer exactly -> no wrap click.
+    gust = 1.0 + 0.16 * np.sin(2 * np.pi * hz(0.5) * T + (seed % 5) * 0.9) \
+               + 0.07 * np.sin(2 * np.pi * hz(1.0) * T + (seed % 3) * 1.7)
+    base = base * gust
+    peak = float(np.max(np.abs(base)))
+    return base / (peak + 1e-9) if peak > 1e-9 else base
+
+
 def write(path, data):
     data = seamless(data)
     peak = float(np.max(np.abs(data)))
@@ -250,6 +271,12 @@ def main():
     write(os.path.join(out, "vvvf_muffled.ogg"), build_muffled(
         build_vvvf(1, BANDS[0][1], BANDS[0][2]), 210.0))
     write(os.path.join(out, "motor_muffled.ogg"), build_muffled(motor1, 190.0))
+
+    # Aerodynamic wind. Low = air around the body (audible from ~40 km/h),
+    # high = bright rushing edge (only meaningful at high speed). No pitch:
+    # the playback layer fades these in by speed, never rescales them.
+    write(os.path.join(out, "wind_low.ogg"), build_wind(700, 70.0, 1400.0, 0.9, center=320.0))
+    write(os.path.join(out, "wind_high.ogg"), build_wind(701, 900.0, 9000.0, 0.35, center=2600.0))
     print("done ->", os.path.normpath(out))
 
 

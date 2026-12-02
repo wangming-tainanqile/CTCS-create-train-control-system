@@ -40,6 +40,7 @@
   "cstc.subtitle.station_alert": "ATP station alert",
   "cstc.subtitle.motor": "Traction motor",
   "cstc.subtitle.inverter": "VVVF inverter",
+  "cstc.subtitle.wind": "Train wind",
   "chat.cstc.display_bound": "Display linked to train: %s",
   "gui.cstc.display_hint": "Mount on a wall; data shows on the screen itself"
 }

@@ -121,6 +121,11 @@ public class CSTCMod {
             registerSound("vvvf_muffled");
     public static final DeferredHolder<SoundEvent, SoundEvent> MOTOR_MUFFLED =
             registerSound("motor_muffled");
+    // Aerodynamic wind, faded in by speed on every powered train.
+    public static final DeferredHolder<SoundEvent, SoundEvent> WIND_LOW =
+            registerSound("wind_low");
+    public static final DeferredHolder<SoundEvent, SoundEvent> WIND_HIGH =
+            registerSound("wind_high");
 
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> CSTC_TAB =
             CREATIVE_TABS.register("main", () -> CreativeModeTab.builder(CreativeModeTab.Row.BOTTOM, 1)
