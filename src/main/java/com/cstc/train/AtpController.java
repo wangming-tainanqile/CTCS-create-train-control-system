@@ -850,7 +850,10 @@ public final class AtpController {
                 priorityOf(profile), yielding, passingAside);
 
         for (ServerPlayer player : serverLevel.players()) {
-            if (player.distanceToSqr(pos) < 96.0 * 96.0) {
+            // Must cover the whole audible band (TrainAudioTicker FAR_DIST is
+            // 130 m), otherwise a train approaching from beyond 96 m has no
+            // authoritative speed and the audio pitch ramps up from zero.
+            if (player.distanceToSqr(pos) < 160.0 * 160.0) {
                 PacketDistributor.sendToPlayer(player, packet);
                 PacketDistributor.sendToPlayer(player, extras);
             }

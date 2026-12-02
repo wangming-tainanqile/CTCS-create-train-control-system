@@ -292,7 +292,8 @@ public final class TrainAudioTicker {
         // Only compare consecutive ticks of the SAME entity. When Create swaps
         // the client carriage instance, the position jumps by tens of blocks and
         // used to produce bogus 450 km/h readings.
-        if (last != null && last.carriage == carriage && tick == last.tick + 1) {
+        boolean displacementValid = last != null && last.carriage == carriage && tick == last.tick + 1;
+        if (displacementValid) {
             double dx = carriage.getX() - last.x;
             double dz = carriage.getZ() - last.z;
             instant = Math.min(600F, (float) Math.sqrt(dx * dx + dz * dz) * 72F);
@@ -303,10 +304,21 @@ public final class TrainAudioTicker {
         boolean authoritative = serverSpeed >= 0F;
         float source = authoritative ? Math.abs(serverSpeed) : instant;
 
-        // ~1 second time constant at 20 Hz. A real train takes seconds to
-        // change speed; a slightly lagging pitch is far better than a jittery
-        // one. The old 0.85/0.15 filter followed every client-side jump.
-        float smoothed = SMOOTH_SPEED.getOrDefault(id, 0F) * 0.93F + source * 0.07F;
+        Float previous = SMOOTH_SPEED.get(id);
+        float smoothed;
+        if (previous == null) {
+            // A train entering earshot is usually already at line speed. Starting
+            // the filter at 0 made the VVVF pitch climb from zero over ~1 s, so
+            // every pass-by sounded like a standing start. Snap to the FIRST
+            // trustworthy reading instead - but do not mark it primed until we
+            // actually have one (the first client tick has no position delta).
+            if (!authoritative && !displacementValid)
+                return 0F;
+            smoothed = source;
+        } else {
+            // ~1 second time constant at 20 Hz for genuine acceleration/braking.
+            smoothed = previous * 0.93F + source * 0.07F;
+        }
         if (smoothed < 0.15F)
             smoothed = 0F;
         SMOOTH_SPEED.put(id, smoothed);
