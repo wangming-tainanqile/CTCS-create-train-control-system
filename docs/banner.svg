@@ -37,7 +37,7 @@
   <text x="410" y="104" font-family="'Segoe UI',Arial,sans-serif" font-size="52" font-weight="300" fill="#7fd7f5" letter-spacing="1.5">Train Control</text>
 
   <text x="264" y="146" font-family="'Segoe UI',Arial,sans-serif" font-size="20" fill="#9dbdd6">
-    ICE3-style speedometer · Train computer · ATP safety braking
+    Speedometer · Train computer · ATP safety braking
   </text>
 
   <g font-family="monospace" font-size="14" fill="#5e93b8">

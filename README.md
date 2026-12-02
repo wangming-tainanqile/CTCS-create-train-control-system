@@ -82,7 +82,7 @@
 > 早期版本有一个 `cstc:train_linker` 连接器，要求手动把「ATP 模块 → 列车 → 屏幕」逐个右键绑定。车上组装后 ATP 方块无法右键、未组装时又无处可绑，实际根本走不通，已在 1.0.0 之后移除。屏幕绑定列车也不需要它——右键屏幕会自动绑定最近的列车（详见第 1 节）。
 
 
-### 5. ICE3 风格速度表（HUD，默认关闭）
+### 5. 驾驶室速度表（HUD，默认关闭）
 
 `client/DashboardOverlay` 提供的圆形速度表 + 限速环，只在**真正坐在驾驶位**时绘制（通过 Create 的 `ControlsHandler` 判定），乘客看不到。
 HUD 上会显示该车的 `P0–P9` 优先级与让行状态。因为多数人更喜欢屏幕方块，**默认关闭**；想要就改 `config/cstc.json` 里的 `hudEnabled`。
@@ -168,7 +168,7 @@ HUD 上会显示该车的 `P0–P9` 优先级与让行状态。因为多数人�
 
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
-| `hudEnabled` | `false` | 是否显示 ICE3 速度表 HUD |
+| `hudEnabled` | `false` | 是否显示驾驶室速度表 HUD |
 | `atpEnabled` | `true` | ATP 总开关 |
 | `maxScanDistance` | `160.0` | 前车扫描最大距离（格） |
 | `slowdownDistance` | `70.0` | 进入减速区的距离 |

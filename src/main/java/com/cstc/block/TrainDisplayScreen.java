@@ -11,7 +11,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.UUID;
 
-/** Screen version of the ICE3-style dashboard, rendered from a server snapshot. */
+/** Screen version of the cab dashboard, rendered from a server snapshot. */
 public class TrainDisplayScreen extends Screen {
 
     private static final int WIDTH = 330;

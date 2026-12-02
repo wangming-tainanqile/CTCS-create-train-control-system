@@ -22,7 +22,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-/** ICE3-inspired cab display shown while riding a Create train. */
+/** In-cab speedometer display shown while riding a Create train. */
 @EventBusSubscriber(value = net.neoforged.api.distmarker.Dist.CLIENT,
         bus = EventBusSubscriber.Bus.GAME, modid = CSTCMod.MODID)
 public final class DashboardOverlay {
@@ -83,7 +83,7 @@ public final class DashboardOverlay {
         var font = mc.font;
         String name = train.name != null ? train.name.getString() : "Train";
         graphics.drawString(font, "§b" + name, x + 10, y + 8, WHITE, false);
-        graphics.drawString(font, "ICE-D / CSTC", x + w - 74, y + 8, MUTED, false);
+        graphics.drawString(font, "CTCS", x + w - 40, y + 8, MUTED, false);
 
         int cx = x + 76;
         int cy = y + 80;
