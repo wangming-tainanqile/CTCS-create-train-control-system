@@ -1,4 +1,3 @@
-#此内容由deepseekV4-flash撰写，模组名称灵感来源于中国列车控制系统
 <img src="docs/banner.svg" alt="CTCS Train Control" width="100%">
 
 # CTCS Train Control
@@ -248,7 +247,5 @@ Create Realism 与 CreateTrainControl 的 MIT 许可原文按许可要求分别�
 ## 贡献者
 
 - **wangming-tainanqile**（仓库所有者，[@wangming-tainanqile](https://github.com/wangming-tainanqile)）— 需求、设计取舍、测试与实机调参
-- **hy4-flash** — 协同开发
-- **deepseekv4.1** — 协同开发
 
 问题与建议请开 Issue；使用源代码前请先按 [LICENSE](LICENSE) 第 2 条告知。
