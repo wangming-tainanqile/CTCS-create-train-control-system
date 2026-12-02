@@ -12,7 +12,9 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -21,6 +23,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -36,9 +39,10 @@ import java.util.UUID;
  *       {@code Carriage.train} is null - the railway manager is server-side.</li>
  * </ol>
  *
- * <p>This ticker instead watches client-rendered carriage entities, picks the
- * nearest carriage per train (ridden one wins), derives speed from its
- * per-tick displacement, and keeps exactly one sound group per train.
+ * <p>This ticker watches client-rendered carriage entities, builds one acoustic
+ * source per train, derives speed from its per-tick displacement, applies
+ * distance falloff, block occlusion and Doppler, and keeps exactly one sound
+ * group per train.
  */
 @EventBusSubscriber(value = Dist.CLIENT, bus = EventBusSubscriber.Bus.GAME, modid = CSTCMod.MODID)
 public final class TrainAudioTicker {
@@ -51,11 +55,26 @@ public final class TrainAudioTicker {
     private static final double NEAR_DIST = 12.0;
     private static final double FAR_DIST = 96.0;
     private static final double STOP_DIST_SQ = FAR_DIST * FAR_DIST;
+    /** Carriages this far out still pull the acoustic centre of the train. */
+    private static final double PROBE_DIST = 200.0;
+    private static final double PROBE_DIST_SQ = PROBE_DIST * PROBE_DIST;
+
+    /**
+     * Not the real 343 m/s: at Minecraft scale a true Doppler sweep makes the
+     * motor tone leap an octave at line speed. This keeps the direction and the
+     * "rises then falls" shape of a pass-by while staying musical.
+     */
+    private static final double SOUND_SPEED = 520.0;
+    /** Closure rate cap, in m/s (~324 km/h) - protects against position glitches. */
+    private static final double MAX_RADIAL = 90.0;
 
     private static final Map<UUID, VvvfPlayback> PLAYBACKS = new HashMap<>();
     private static final Map<UUID, String> SOUND_KEYS = new HashMap<>();
     private static final Map<UUID, PosSample> LAST_POS = new HashMap<>();
     private static final Map<UUID, Float> SMOOTH_SPEED = new HashMap<>();
+    private static final Map<UUID, DistSample> DIST_HISTORY = new HashMap<>();
+    private static final Map<UUID, Float> SMOOTH_DOPPLER = new HashMap<>();
+    private static final Map<UUID, Float> SMOOTH_GAIN = new HashMap<>();
     private static final Set<UUID> SPEED_REPORTED = new HashSet<>();
     /** One-line, once-per-train diagnostics so a silent train can be traced. */
     private static final Set<UUID> SEEN_REPORTED = new HashSet<>();
@@ -101,33 +120,58 @@ public final class TrainAudioTicker {
             return;
         }
 
-        // Pick one representative carriage per train: the one the player rides,
-        // otherwise the closest one within earshot.
         Entity vehicle = mc.player.getVehicle();
-        Map<UUID, CarriageContraptionEntity> chosen = new HashMap<>();
-        Map<UUID, Double> chosenDist = new HashMap<>();
+        Vec3 ear = mc.player.getEyePosition();
+
+        // Collect every carriage in earshot, grouped per train. A train is not a
+        // point source: using only the nearest carriage made the source position
+        // (and therefore the level and Doppler) jump a whole car length every
+        // time a different carriage became the nearest one.
+        Map<UUID, List<CarriageContraptionEntity>> byTrain = new HashMap<>();
         for (Entity entity : level.entitiesForRendering()) {
             if (!(entity instanceof CarriageContraptionEntity carriage) || carriage.trainId == null)
                 continue;
-            double dist = vehicle == carriage ? -1D : carriage.distanceToSqr(mc.player);
-            UUID id = carriage.trainId;
-            Double previous = chosenDist.get(id);
-            if (previous == null || dist < previous) {
-                chosen.put(id, carriage);
-                chosenDist.put(id, dist);
-            }
+            if (entity != vehicle && carriage.distanceToSqr(mc.player) > PROBE_DIST_SQ)
+                continue;
+            byTrain.computeIfAbsent(carriage.trainId, key -> new ArrayList<>())
+                    .add(carriage);
         }
 
         Set<UUID> audible = new HashSet<>();
-        for (Map.Entry<UUID, CarriageContraptionEntity> entry : chosen.entrySet()) {
+        for (Map.Entry<UUID, List<CarriageContraptionEntity>> entry : byTrain.entrySet()) {
             UUID id = entry.getKey();
-            CarriageContraptionEntity carriage = entry.getValue();
-            double distSq = chosenDist.get(id);
+            List<CarriageContraptionEntity> cars = entry.getValue();
+
+            CarriageContraptionEntity nearest = null;
+            boolean ridden = false;
+            double weightSum = 0, centreX = 0, centreY = 0, centreZ = 0, weightedDist = 0;
+            for (CarriageContraptionEntity car : cars) {
+                double distSq = car.distanceToSqr(mc.player);
+                if (car == vehicle) {
+                    ridden = true;
+                    nearest = car;
+                    break;
+                }
+                if (nearest == null || distSq < nearest.distanceToSqr(mc.player))
+                    nearest = car;
+                // Inverse-square weighting: the carriage beside the player
+                // dominates, the rest of the train gently pulls the centre.
+                double weight = 1.0 / (distSq + 36.0);
+                weightSum += weight;
+                centreX += weight * car.getX();
+                centreY += weight * car.getY();
+                centreZ += weight * car.getZ();
+                weightedDist += weight * Math.sqrt(distSq);
+            }
+            if (nearest == null)
+                continue;
+
+            double dist = ridden ? 0D : weightedDist / weightSum;
             // Stop only past FAR_DIST, where the smooth gain has already reached
             // 0 - so the sound is silent by the time it is removed (no click).
             // isRemoved() is ignored: Create transiently reports client
             // contraptions as removed, which used to stop/restart sound every few ticks.
-            if (distSq > STOP_DIST_SQ)
+            if (!ridden && dist > FAR_DIST)
                 continue;
             // A crashed train is not "idling" - it must be silent. Create
             // releases the graph on crash, but the carriage entity can still
@@ -138,9 +182,22 @@ public final class TrainAudioTicker {
                 continue;
             }
             audible.add(id);
-            // Smooth 0..1 distance gain: full inside NEAR_DIST, eased to 0 at
-            // FAR_DIST. Ridden trains (dist == -1) stay at full volume.
-            float distanceGain = distanceGain(distSq);
+
+            Vec3 source = ridden
+                    ? nearest.position()
+                    : new Vec3(centreX / weightSum, centreY / weightSum, centreZ / weightSum);
+
+            float gain = ridden ? 1F : distanceGain(dist);
+            float muffle = ridden ? 0F : AudioEnvironment.occlusion(level, ear, source);
+            // Occluded sound gets quieter, never silent: a train heard through a
+            // wall is still recognisably a train.
+            gain *= 1F - 0.85F * muffle;
+            // Track the smoothed gain here so the non-layered loops (diesel,
+            // steam, custom) get the same click-free behaviour as the VVVF stack.
+            float previousGain = SMOOTH_GAIN.getOrDefault(id, gain);
+            gain = previousGain + (gain - previousGain) * 0.25F;
+            SMOOTH_GAIN.put(id, gain);
+            float doppler = ridden ? 1F : doppler(id, dist, level.getGameTime());
 
             // Single-player reads the local profile store; on a dedicated server
             // fall back to the packet-mirrored entry.
@@ -153,15 +210,14 @@ public final class TrainAudioTicker {
             boolean wantVvvf = runSound == 1 || startSound == 2; // ELECTRIC
             boolean wantPlain = runSound == 2 || runSound == 3 || runSound == 4;
             if (SEEN_REPORTED.add(id))
-                report(String.format("§b[CTCS] 声音检测：列车 %s，距离 %.0f m，配置=%s，运行音=%d，起步音=%d，应播放=%s",
-                        id, Math.sqrt(Math.max(0D, chosenDist.get(id))),
-                        local != null, runSound, startSound, wantVvvf || wantPlain));
+                report(String.format("§b[CTCS] 声音检测：列车 %s，距离 %.0f m，遮挡 %.0f%%，配置=%s，运行音=%d，起步音=%d，应播放=%s",
+                        id, dist, muffle * 100F, local != null, runSound, startSound, wantVvvf || wantPlain));
             if (!wantVvvf && !wantPlain) {
                 stop(id);
                 continue;
             }
 
-            float speedKmh = sampleSpeed(id, carriage, level);
+            float speedKmh = sampleSpeed(id, nearest, level);
 
             String key = runSound + ":" + startSound + ":" + customId;
             VvvfPlayback playback = PLAYBACKS.get(id);
@@ -171,19 +227,45 @@ public final class TrainAudioTicker {
             }
             if (playback == null) {
                 SoundEvent plain = wantVvvf ? null : plainSound(runSound, customId);
-                playback = wantVvvf ? VvvfPlayback.vvvf(carriage) : VvvfPlayback.single(plain, carriage);
+                playback = wantVvvf ? VvvfPlayback.vvvf(nearest) : VvvfPlayback.single(plain, nearest);
                 PLAYBACKS.put(id, playback);
                 SOUND_KEYS.put(id, key);
                 report(String.format("§a[CTCS] 已启动%s音效：列车 %s（运行音=%d，起步音=%d）",
                         wantVvvf ? "VVVF " : "", id, runSound, startSound));
             }
-            playback.update(speedKmh, distanceGain);
+            playback.update(speedKmh, gain, doppler, source.x, source.y, source.z);
         }
 
         for (UUID id : new ArrayList<>(PLAYBACKS.keySet())) {
             if (!audible.contains(id))
                 stop(id);
         }
+    }
+
+    /**
+     * Pass-by pitch shift, derived from how fast the distance to the listener
+     * changes: closing in raises the pitch, pulling away lowers it. This is the
+     * single cue that makes a passing train sound like it is passing rather
+     * than like a loop being faded in and out.
+     */
+    private static float doppler(UUID id, double distance, long tick) {
+        DistSample previous = DIST_HISTORY.get(id);
+        DIST_HISTORY.put(id, new DistSample(tick, distance));
+
+        float target = 1F;
+        if (previous != null && tick > previous.tick() && tick - previous.tick() <= 4) {
+            double seconds = (tick - previous.tick()) / 20.0;
+            double radial = (previous.distance() - distance) / seconds;
+            if (Math.abs(radial) > MAX_RADIAL)
+                radial = Math.copySign(MAX_RADIAL, radial);
+            // f' = f * c / (c - v): v > 0 while closing in.
+            target = (float) (SOUND_SPEED / (SOUND_SPEED - radial));
+            target = Mth.clamp(target, 0.78F, 1.30F);
+        }
+        float smoothed = SMOOTH_DOPPLER.getOrDefault(id, 1F);
+        smoothed += (target - smoothed) * 0.12F;
+        SMOOTH_DOPPLER.put(id, smoothed);
+        return smoothed;
     }
 
     /**
@@ -230,12 +312,8 @@ public final class TrainAudioTicker {
     /**
      * Smooth distance loudness. Uses a cosine ease so the transition is gentle
      * at both ends (no audible "step" when crossing the near threshold).
-     * A ridden carriage reports distSq == -1 and is always full volume.
      */
-    private static float distanceGain(double distSq) {
-        if (distSq < 0D)
-            return 1F;
-        double dist = Math.sqrt(distSq);
+    private static float distanceGain(double dist) {
         if (dist <= NEAR_DIST)
             return 1F;
         if (dist >= FAR_DIST)
@@ -266,6 +344,9 @@ public final class TrainAudioTicker {
         SOUND_KEYS.remove(id);
         LAST_POS.remove(id);
         SMOOTH_SPEED.remove(id);
+        DIST_HISTORY.remove(id);
+        SMOOTH_DOPPLER.remove(id);
+        SMOOTH_GAIN.remove(id);
         SPEED_REPORTED.remove(id);
     }
 
@@ -275,5 +356,8 @@ public final class TrainAudioTicker {
     }
 
     private record PosSample(long tick, double x, double z, CarriageContraptionEntity carriage) {
+    }
+
+    private record DistSample(long tick, double distance) {
     }
 }

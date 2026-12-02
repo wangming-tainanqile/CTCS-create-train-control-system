@@ -102,17 +102,19 @@ public final class VvvfPlayback {
         if (single != null) single.stopSound();
     }
 
-    public void update(float speedKmh, float distanceGain) {
+    public void update(float speedKmh, float gain, float doppler, double x, double y, double z) {
         // NOTE: do NOT check entity.isRemoved() here. Client-side rendered
         // carriage entities can report removed transiently, which previously
         // called stopPlayback() every frame and left the train completely silent.
         if (ended)
             return;
-        this.distanceGain = Math.max(0F, Math.min(1F, distanceGain));
-        double x = entity.getX(), y = entity.getY(), z = entity.getZ();
+        this.distanceGain = Math.max(0F, Math.min(1F, gain));
+        float passBy = Math.max(0.5F, Math.min(1.6F, doppler));
         // Speed comes from TrainAudioTicker, which prefers the server's
         // authoritative reading. Carriage.train is null on the client
         // (Create.RAILWAYS.trains is server only), so it cannot be read here.
+        // The position is the train's acoustic centre, not one carriage: a
+        // single carriage made the source jump a car length at a time.
 
         if (!layered) {
             if (single != null) {
@@ -121,6 +123,10 @@ public final class VvvfPlayback {
                 // sounds alive, but scale up quickly once it starts moving.
                 float motion = Math.min(1.0F, speedKmh / 8.0F);
                 single.setVolume(MASTER_VOLUME * Math.max(0.08F, motion) * distanceGain);
+                // Diesel and steam rise in pitch with engine speed; custom loops
+                // only get the pass-by shift.
+                float engine = 0.9F + 0.3F * Math.min(1.0F, speedKmh / 80.0F);
+                single.setPitch(passBy * engine);
             }
             return;
         }
@@ -135,9 +141,9 @@ public final class VvvfPlayback {
             // audibly "on", instead of dropping every channel to zero volume.
             Arrays.fill(targetVolume, 0F);
             targetVolume[0] = IDLE_VOLUME * distanceGain;
-            Arrays.fill(targetPitch, 1F);
+            Arrays.fill(targetPitch, passBy);
             Arrays.fill(motorTarget, 0F);
-            Arrays.fill(motorPitchTarget, 1F);
+            Arrays.fill(motorPitchTarget, passBy);
             applyRamp();
             return;
         }
@@ -146,14 +152,14 @@ public final class VvvfPlayback {
         float motorVolume = MASTER_VOLUME * Math.min(1.0F, Math.max((sf - 8.0F) / 8.0F, 0.0F)) * atten * 0.8F;
         float vvvfVolume = MASTER_VOLUME * Math.min(1.0F, sf / 6.0F) * atten * 0.7F;
 
-        // Pitch EVERY layer from the same speed. Previously only the active
-        // layer was retuned, so a layer fading out kept its old pitch and the
-        // crossfade produced an audible slide/step. Now all layers share the
-        // same heard carrier (40 * speed) and only the tone colour changes.
+        // Pitch EVERY layer from the same speed, then bend all of them by the
+        // same pass-by factor, so the Doppler sweep moves the whole machine and
+        // never detunes the crossfade. Previously only the active layer was
+        // retuned, so a fading layer kept its old pitch and the crossfade slid.
         for (int i = 0; i < 8; i++)
-            targetPitch[i] = Math.max(0.1F, sf / BAND_BASE[i]);
-        motorPitchTarget[0] = Math.max(0.1F, sf / 16.0F);
-        motorPitchTarget[1] = Math.max(0.1F, sf / 64.0F);
+            targetPitch[i] = Math.max(0.1F, sf / BAND_BASE[i]) * passBy;
+        motorPitchTarget[0] = Math.max(0.1F, sf / 16.0F) * passBy;
+        motorPitchTarget[1] = Math.max(0.1F, sf / 64.0F) * passBy;
 
         // Two motor bands cross over at ~32 Hz.
         Arrays.fill(motorTarget, 0F);
