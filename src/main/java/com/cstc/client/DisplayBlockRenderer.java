@@ -105,9 +105,10 @@ public class DisplayBlockRenderer implements BlockEntityRenderer<DisplayBlockEnt
                 be.stationAlert ? blink(millis, RED, AMBER) : GREEN);
 
         // 5. Track left before the next junction / end of line.
-        String junction = be.junctionDistance >= 0
-                ? String.format("JCT %.0f m", be.junctionDistance) : "JCT --";
-        text(font, ms, buffer, junction, 16F, 26F, 0.42F, CYAN);
+        boolean lineEnd = be.junctionDistance >= 0 && be.junctionDistance < 0.5F;
+        String junction = be.junctionDistance < 0 ? "JCT --"
+                : (lineEnd ? "JCT END" : String.format("JCT %.0f m", be.junctionDistance));
+        text(font, ms, buffer, junction, 16F, 26F, 0.42F, lineEnd ? AMBER : CYAN);
     }
 
     private void renderStationScreen(Font font, PoseStack ms, MultiBufferSource buffer,
@@ -123,9 +124,10 @@ public class DisplayBlockRenderer implements BlockEntityRenderer<DisplayBlockEnt
         text(font, ms, buffer, distance, 16, 15.5F, 1.1F,
                 be.stationAlert ? blink(millis, RED, AMBER) : GREEN);
 
-        String junction = be.junctionDistance >= 0
-                ? String.format("JCT %.0f m", be.junctionDistance) : "JCT --";
-        text(font, ms, buffer, junction, 16, 25F, 0.42F, CYAN);
+        boolean lineEnd = be.junctionDistance >= 0 && be.junctionDistance < 0.5F;
+        String junction = be.junctionDistance < 0 ? "JCT --"
+                : (lineEnd ? "JCT END" : String.format("JCT %.0f m", be.junctionDistance));
+        text(font, ms, buffer, junction, 16, 25F, 0.42F, lineEnd ? AMBER : CYAN);
     }
 
     private static String atpShort(DisplayBlockEntity be) {

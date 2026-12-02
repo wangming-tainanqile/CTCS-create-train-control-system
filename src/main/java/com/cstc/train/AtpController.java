@@ -688,12 +688,11 @@ public final class AtpController {
         double closest = Double.MAX_VALUE;
         Train closestOwner = null;
         double travelled = 0;
-        // The navigation selector is stateful: each travel() call can consume
-        // an entry from its internal currentPath copy. Probing direction with
-        // the SAME selector/scout and then hand-restoring 4 fields corrupted
-        // both the scout (travel mutates blocked/other internal state) and the
-        // selector, which left scanAhead blind to every obstacle (all INF).
-        // Use a throwaway scout + a fresh selector for the direction probe.
+        // Which way the head faces is a property of the train, not of each edge.
+        // Resolving it once also fixes the buffer-stop case: a 0.1 travel() probe
+        // cannot move there and used to be read as "toward node1", which made the
+        // scan walk backwards and miss the line end right in front of the train.
+        double sign = TrackDirection.forwardSign(train, leading);
         TravellingPoint.ITrackSelector selector = train.navigation != null
                 ? train.navigation.controlSignalScout()
                 : (g, pairs) -> pairs.getSecond().get(0);
@@ -707,24 +706,9 @@ public final class AtpController {
                 break;
             edgesVisited++;
 
-            double p0 = scout.position;
             var n1 = scout.node1;
             var n2 = scout.node2;
-            var e0 = scout.edge;
-
-            // Direction probe on a disposable scout with its own selector.
-            TravellingPoint probe = new TravellingPoint();
-            probe.node1 = n1;
-            probe.node2 = n2;
-            probe.edge = e0;
-            probe.position = p0;
-            TravellingPoint.ITrackSelector probeSelector = train.navigation != null
-                    ? train.navigation.controlSignalScout()
-                    : (g, pairs) -> pairs.getSecond().get(0);
-            probe.travel(graph, 0.1, probeSelector,
-                    probe.ignoreEdgePoints(), probe.ignoreTurns());
-            boolean towardsNode2 = (probe.edge == e0 && probe.position > p0)
-                    || (probe.edge != e0 && n2 != n1);
+            boolean towardsNode2 = sign > 0;
 
             double length = currentEdge.getLength();
             double toEnd = towardsNode2 ? (length - scout.position) : scout.position;
@@ -765,8 +749,8 @@ public final class AtpController {
                 return new ScanResult(travelled + Math.max(0, toEnd), null);
             }
 
-            double moved = scout.travel(graph, toEnd + 0.1, selector,
-                    scout.ignoreEdgePoints(), scout.ignoreTurns());
+            double moved = scout.travel(graph, sign > 0 ? toEnd + 0.1 : -(toEnd + 0.1),
+                    selector, scout.ignoreEdgePoints(), scout.ignoreTurns());
             if (Math.abs(moved) < 0.001)
                 break;
             travelled += Math.abs(moved);

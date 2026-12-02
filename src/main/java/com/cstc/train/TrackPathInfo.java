@@ -3,6 +3,7 @@ package com.cstc.train;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.TrackEdge;
+import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.simibubi.create.content.trains.graph.TrackNode;
 
 import java.util.Map;
@@ -10,78 +11,79 @@ import java.util.Map;
 /**
  * Walks the track graph ahead of the train so the screen can show how much
  * track is left before the next junction (or the end of the line).
+ *
+ * <p>The walk direction is resolved once by {@link TrackDirection}, not by a
+ * short probe per edge: at a buffer stop a forward probe cannot move, and the
+ * old fallback made this walk the train backwards and report a wrong distance.
+ * A dead end therefore reports {@code 0}, never the track behind the train.
  */
 public final class TrackPathInfo {
+
+    /** Guard against pathological loops in a damaged graph. */
+    private static final int MAX_EDGES = 256;
+
+    /** Only a single continuation is ever taken, so any target is fine. */
+    private static final TravellingPoint.ITrackSelector STRAIGHT_ON =
+            (graph, pairs) -> pairs.getSecond()
+                    .get(0);
 
     private TrackPathInfo() {
     }
 
-    /** Distance in blocks ahead, or -1 when the train has no track under it. */
+    /** Distance in blocks ahead, 0 at a dead end, -1 when the train has no track under it. */
     public static float distanceToNextJunction(Train train) {
         if (train == null || train.graph == null || train.carriages == null || train.carriages.isEmpty())
             return -1F;
 
-        // Use whichever end is actually leading in the current direction, matching AtpController.
-        TravellingPoint point = train.currentlyBackwards
-                ? train.carriages.get(train.carriages.size() - 1).getTrailingPoint()
-                : train.carriages.get(0).getLeadingPoint();
-        if (point == null || point.edge == null || point.node1 == null || point.node2 == null)
+        TravellingPoint front = TrackDirection.frontPoint(train);
+        if (front == null || front.edge == null || front.node1 == null || front.node2 == null)
             return -1F;
 
-        TravellingPoint.ITrackSelector selector =
-                train.navigation != null ? train.navigation.controlSignalScout()
-                        : (g, pairs) -> pairs.getSecond().get(0);
+        TrackGraph graph = train.graph;
+        double sign = TrackDirection.forwardSign(train, front);
+        TravellingPoint scout = TrackDirection.copyOf(front);
 
-        TravellingPoint scout = new TravellingPoint();
-        scout.node1 = point.node1;
-        scout.node2 = point.node2;
-        scout.edge = point.edge;
-        scout.position = point.position;
-
-        // Probe a tiny step with travel() to learn which way the point faces.
-        // currentlyBackwards alone does not tell us the node1 -> node2 order.
-        double p0 = scout.position;
-        TrackNode n1 = scout.node1, n2 = scout.node2;
-        TrackEdge e0 = scout.edge;
-        scout.travel(train.graph, 0.1, selector, scout.ignoreEdgePoints(), scout.ignoreTurns());
-        boolean towardsNode2 = (scout.edge == e0 && scout.position > p0)
-                || (scout.edge != e0 && n2 != n1);
-        scout.position = p0;
-        scout.node1 = n1;
-        scout.node2 = n2;
-        scout.edge = e0;
-
-        double total = 0;
-        for (int guard = 0; guard < 64; guard++) {
+        double travelled = 0;
+        for (int guard = 0; guard < MAX_EDGES; guard++) {
             TrackEdge edge = scout.edge;
             if (edge == null)
-                break;
-            double length = edge.getLength();
-            double toEnd = towardsNode2 ? (length - scout.position) : scout.position;
-            TrackNode ahead = towardsNode2 ? scout.node2 : scout.node1;
+                return (float) travelled;
 
-            Map<TrackNode, TrackEdge> connections = train.graph.getConnectionsFrom(ahead);
-            int exits = 0;
-            if (connections != null) {
-                for (Map.Entry<TrackNode, TrackEdge> entry : connections.entrySet()) {
-                    TrackEdge next = entry.getValue();
-                    if (next == edge)
-                        continue;
-                    if (edge.canTravelTo(next))
-                        exits++;
-                }
-            }
+            double length = edge.getLength();
+            double toEnd = Math.max(0, sign > 0 ? length - scout.position : scout.position);
+            TrackNode ahead = sign > 0 ? scout.node2 : scout.node1;
+
             // Exactly one continuation -> straight track, keep walking.
             // Zero (end of line) or more than one (junction) -> report this distance.
-            if (exits != 1)
-                return (float) Math.max(0, total + toEnd);
+            if (countExits(graph, edge, ahead) != 1)
+                return (float) (travelled + toEnd);
 
-            double moved = scout.travel(train.graph, toEnd + 0.1, selector,
-                    scout.ignoreEdgePoints(), scout.ignoreTurns());
-            if (Math.abs(moved) < 0.001)
-                return (float) Math.max(0, total + toEnd);
-            total += Math.abs(moved);
+            double moved = Math.abs(scout.travel(graph, sign * toEnd, STRAIGHT_ON,
+                    scout.ignoreEdgePoints(), scout.ignoreTurns()));
+            if (toEnd > 0.01 && moved < toEnd - 0.01)
+                return (float) (travelled + moved);
+            travelled += toEnd;
+
+            // Nudge past the node so the next iteration starts on the next edge.
+            scout.travel(graph, sign * 0.02, STRAIGHT_ON, scout.ignoreEdgePoints(), scout.ignoreTurns());
         }
-        return (float) total;
+        return (float) travelled;
+    }
+
+    private static int countExits(TrackGraph graph, TrackEdge cameFrom, TrackNode node) {
+        if (node == null)
+            return 0;
+        Map<TrackNode, TrackEdge> connections = graph.getConnectionsFrom(node);
+        if (connections == null || connections.isEmpty())
+            return 0;
+        int exits = 0;
+        for (Map.Entry<TrackNode, TrackEdge> entry : connections.entrySet()) {
+            TrackEdge next = entry.getValue();
+            if (next == cameFrom)
+                continue;
+            if (cameFrom.canTravelTo(next))
+                exits++;
+        }
+        return exits;
     }
 }
