@@ -218,14 +218,14 @@ src/main/java/com/cstc/
 
 ## 许可
 
-本项目使用 **CTCS Train Control Source-Available License v1.0**（见 [LICENSE](LICENSE)）。要点：
+本项目本体采用 **GNU Affero General Public License v3.0 only**（SPDX: `AGPL-3.0-only`，OSI 认可的开源许可证，见 [LICENSE](LICENSE)）。
 
-1. **使用源代码前必须先告知作者**——把代码复制/改造进自己的项目、发布衍生作品、再分发源码，都需要先通过 GitHub Issue 说明用途并取得同意（仅阅读、学习、自用编译无需告知）；
-2. **产物禁止商用**——由本仓库编译出的 jar、整合包、服务端包等，不得用于售卖、付费下载、付费整合包/服务器等任何商业用途（视频、直播等内容创作可正常变现）；
-3. **必须标注来源**——任何分发或二次开发都要注明：
-   `Based on CTCS Train Control — https://github.com/wangming-tainanqile/CTCS-create-train-control-system`
+- 允许自由使用、修改与再分发，**包括商业用途**；但衍生作品必须以同一许可证开源，并保留版权与许可声明；
+- **第 13 条（网络交互）**：如果你修改了本项目并通过网络与用户交互（例如运行修改版的专用服务器），必须向这些用户提供该修改版对应的完整源代码；
+- 本项目的授权**仅为 AGPL v3.0**，不是 “or later”，也不附加任何额外限制；已发布版本不得改回其他许可证；
+- 第三方 MIT 音效（CreateTrainControl、Wenting Zhang）按各自许可保留，MIT 条款与 AGPLv3 兼容，见 [NOTICE.md](NOTICE.md) 与 `licenses/`。
 
-这不是 OSI 认可的开源许可证，请按“源码可见”理解。
+Copyright (C) 2026 CTCS Train Control contributors.
 
 ---
 
@@ -248,4 +248,4 @@ Create Realism 与 CreateTrainControl 的 MIT 许可原文按许可要求分别�
 
 - **wangming-tainanqile**（仓库所有者，[@wangming-tainanqile](https://github.com/wangming-tainanqile)）— 需求、设计取舍、测试与实机调参
 
-问题与建议请开 Issue；使用源代码前请先按 [LICENSE](LICENSE) 第 2 条告知。
+问题与建议请开 Issue；源代码按 [AGPL-3.0-only](LICENSE) 提供。

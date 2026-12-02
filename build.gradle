@@ -122,6 +122,16 @@ tasks.named('createArtifactManifest') {
     }
 }
 
+// AGPLv3 requires every distributed binary to be accompanied by the license.
+// Ship the full license, notices and third-party MIT texts inside the mod jar.
+tasks.named('jar') {
+    from(rootProject.file('LICENSE'))
+    from(rootProject.file('NOTICE.md'))
+    from(rootProject.file('licenses')) {
+        into('licenses')
+    }
+}
+
 tasks.withType(ProcessResources).configureEach {
     var replaceProperties = [
             minecraft_version: minecraft_version,

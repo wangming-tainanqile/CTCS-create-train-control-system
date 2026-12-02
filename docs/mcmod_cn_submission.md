@@ -17,6 +17,8 @@ MC百科公共编辑规范第 5 条禁止"与 MOD 制作团队无关的个人署
 
 另外注意，MC百科记录的是**模组资料页**，不是源码仓库宣传。正文里不要出现 GitHub 链接作为主要介绍（规范第 9 条：硬广型站外引导）。项目地址放在表单的"模组链接"字段即可。
 
+授权协议一栏已切换到 **AGPL-3.0-only**（OSI 认可，SPDX 标识 `AGPL-3.0-only`）。仓库根目录 `LICENSE` 为 GNU 官方全文，`README.md`、`NOTICE.md`、`neoforge.mods.toml` 中的旧「Source-Available / 非 OSI」表述已全部清除，提交时如实填写即可。
+
 ---
 
 ## 二、模组介绍文案（可直接复制）
@@ -125,7 +127,7 @@ Create 版本需要匹配。本模组有 5 个 Mixin 注入 Create 与原版渲�
 | 适用版本 | 1.21.1 |
 | 加载器 | NeoForge |
 | 分类 | 交通运输 / Create 附属 |
-| 授权协议 | 自定义（CTCS Train Control Source-Available License v1.0），非 OSI 开源协议，如实填写 |
+| 授权协议 | AGPL-3.0-only（GNU Affero General Public License v3.0，OSI 认可）；若表单无此选项，选 GPL 类/其他并注明 SPDX 标识 `AGPL-3.0-only` |
 | 模组链接 | GitHub 仓库地址，只填表单字段，不要写进正文介绍 |
 | 图片 | 至少上传实机截图：车厢内显示屏、列车电脑界面、ATP 状态变化。规范鼓励用图片展示游戏内容，能显著降低被判 AIGC 的概率 |
 | 更新日志 | 用 `CHANGELOG.md` 里的 v1.1.0 与 1.0.0 两条，保留具体版本号 |

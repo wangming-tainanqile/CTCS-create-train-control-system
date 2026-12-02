@@ -1,8 +1,11 @@
 # CTCS 列车控制 Mod — 致谢与许可说明
 
-本项目本体使用 **CTCS Train Control Source-Available License v1.0**（见仓库根目录
-`LICENSE`）。要点：使用源代码前须先告知作者；编译产物禁止商用；分发或二次开发
-必须标注来源。本文件列出的是第三方参考项目及其各自的许可证。
+本项目本体使用 **GNU Affero General Public License v3.0 only**（SPDX: `AGPL-3.0-only`，
+OSI 认可；全文见仓库根目录 `LICENSE`）。允许自由使用、修改与再分发（含商用），衍生作品
+必须以同一许可证开源；若修改后的版本通过网络与用户交互，AGPL 第 13 条要求向用户提供
+对应源代码。本文件列出的是第三方参考项目及其各自的许可证。
+
+Copyright (C) 2026 CTCS Train Control contributors.
 
 本 Mod 在开发过程中参考了下列开源项目。我们只参考其公开 API 语义与算法思路，
 没有复制其源码；若未来复用其代码，将按对应许可证履行相应义务。

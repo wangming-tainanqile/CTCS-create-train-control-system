@@ -1,6 +1,6 @@
 modLoader = "javafml"
 loaderVersion = "[1,)"
-license = "CTCS Train Control Source-Available License v1.0 (see LICENSE)"
+license = "AGPL-3.0-only"
 
 [[mods]]
 modId = "${mod_id}"
