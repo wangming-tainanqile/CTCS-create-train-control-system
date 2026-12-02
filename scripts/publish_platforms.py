@@ -8,10 +8,10 @@ Credentials are read from the environment; nothing is stored in this file.
     MODRINTH_TOKEN        Modrinth personal access token (mrp_...)
     MODRINTH_PROJECT_ID   Modrinth project id (8 位 base62)
 
-Usage:
-    python scripts/publish_platforms.py --jar build/libs/cstc-1.0.0.jar
-    python scripts/publish_platforms.py --platforms modrinth
-    python scripts/publish_platforms.py --version 1.1.8 --dry-run
+Usage (可从任意目录运行，jar 与 CHANGELOG 均相对脚本所在仓库定位):
+    python D:/Project/CSTC/scripts/publish_platforms.py
+    python D:/Project/CSTC/scripts/publish_platforms.py --platforms modrinth
+    python D:/Project/CSTC/scripts/publish_platforms.py --version 1.1.8 --dry-run
 """
 
 import argparse
@@ -29,10 +29,11 @@ JAR_NAME = "cstc-1.0.0.jar"
 GAME_VERSION = "1.21.1"
 LOADER = "neoforge"
 CHANGELOG_MD = "CHANGELOG.md"
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def read_changelog(version: str) -> str:
-    text = Path(CHANGELOG_MD).read_text(encoding="utf-8")
+    text = (REPO_ROOT / CHANGELOG_MD).read_text(encoding="utf-8")
     match = re.search(
         r"^## v?" + re.escape(version) + r"\b.*?(?=^## |\Z)",
         text,
@@ -155,7 +156,7 @@ def upload_modrinth(jar: Path, version: str, changelog: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--jar", type=Path, default=Path("build/libs") / JAR_NAME)
+    parser.add_argument("--jar", type=Path, default=REPO_ROOT / "build" / "libs" / JAR_NAME)
     parser.add_argument("--version", default=VERSION)
     parser.add_argument(
         "--platforms", nargs="+", choices=("curseforge", "modrinth"),
@@ -164,9 +165,10 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
-    jar = args.jar.resolve()
+    jar = args.jar if args.jar.is_absolute() else REPO_ROOT / args.jar
+    jar = jar.resolve()
     if not jar.is_file():
-        raise SystemExit(f"找不到 jar: {jar}")
+        raise SystemExit(f"找不到 jar: {jar}（可用 --jar 指定绝对路径）")
 
     changelog = read_changelog(args.version)
     print(f"jar: {jar}\n版本: {args.version}\n更新日志:\n{changelog}\n")

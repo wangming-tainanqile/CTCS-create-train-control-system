@@ -14,7 +14,7 @@
 
 ## 2. 上传命令
 
-在仓库根目录执行（Python 3.10+，仅用标准库）：
+脚本按自身所在位置定位仓库和 `CHANGELOG.md`，**在任意目录运行都可以**（Python 3.10+，仅用标准库）。下面的路径按本机仓库位置写，换成你自己的即可：
 
 ```bash
 # bash / Git Bash
@@ -22,21 +22,23 @@ export CURSEFORGE_TOKEN="..."
 export CURSEFORGE_PROJECT_ID="..."
 export MODRINTH_TOKEN="..."
 export MODRINTH_PROJECT_ID="..."
-python scripts/publish_platforms.py --jar build/libs/cstc-1.0.0.jar
+python "D:/Project/CSTC/scripts/publish_platforms.py"
 ```
 
 只发其中一个站：
 
 ```bash
-python scripts/publish_platforms.py --platforms curseforge
-python scripts/publish_platforms.py --platforms modrinth
+python "D:/Project/CSTC/scripts/publish_platforms.py" --platforms curseforge
+python "D:/Project/CSTC/scripts/publish_platforms.py" --platforms modrinth
 ```
 
 先看元数据、不发请求：
 
 ```bash
-python scripts/publish_platforms.py --dry-run
+python "D:/Project/CSTC/scripts/publish_platforms.py" --dry-run
 ```
+
+如果 jar 不在默认位置，用 `--jar` 指定绝对路径，例如 `--jar "D:/Project/CSTC/build/libs/cstc-1.0.0.jar"`。
 
 脚本从 `CHANGELOG.md` 自动截取 `v1.1.8` 段落作为更新日志，游戏版本填 `1.21.1`，加载器填 `neoforge`，CurseForge 会标注 `create` 为必需依赖。若提示版本号已存在，把 `--version` 改成新版本号并确保 `CHANGELOG.md` 有对应段落。
 
