@@ -63,5 +63,13 @@
   "vvvf_8": {
     "subtitle": "cstc.subtitle.inverter",
     "sounds": [{ "type": "file", "attenuation_distance": 128, "name": "cstc:vvvf_8" }]
+  },
+  "vvvf_muffled": {
+    "subtitle": "cstc.subtitle.inverter",
+    "sounds": [{ "type": "file", "attenuation_distance": 128, "name": "cstc:vvvf_muffled" }]
+  },
+  "motor_muffled": {
+    "subtitle": "cstc.subtitle.motor",
+    "sounds": [{ "type": "file", "attenuation_distance": 128, "name": "cstc:motor_muffled" }]
   }
 }

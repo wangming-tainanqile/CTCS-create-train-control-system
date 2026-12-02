@@ -116,6 +116,11 @@ public class CSTCMod {
     public static final DeferredHolder<SoundEvent, SoundEvent> VVVF_6 = registerSound("vvvf_6");
     public static final DeferredHolder<SoundEvent, SoundEvent> VVVF_7 = registerSound("vvvf_7");
     public static final DeferredHolder<SoundEvent, SoundEvent> VVVF_8 = registerSound("vvvf_8");
+    // Zero-phase low-pass twins, crossfaded in when walls occlude the train.
+    public static final DeferredHolder<SoundEvent, SoundEvent> VVVF_MUFFLED =
+            registerSound("vvvf_muffled");
+    public static final DeferredHolder<SoundEvent, SoundEvent> MOTOR_MUFFLED =
+            registerSound("motor_muffled");
 
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> CSTC_TAB =
             CREATIVE_TABS.register("main", () -> CreativeModeTab.builder(CreativeModeTab.Row.BOTTOM, 1)

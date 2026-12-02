@@ -203,6 +203,24 @@ def build_motor(idx, f0, pulses, cutoff):
     return sig / (np.max(np.abs(sig)) + 1e-9)
 
 
+def build_muffled(source, cutoff_hz):
+    """Zero-phase low-pass twin of an existing loop, for wall occlusion.
+
+    Two properties matter here:
+
+    * The filter is applied in the FFT domain with a REAL magnitude response,
+      so it is zero-phase. Normal and muffled variants stay aligned sample for
+      sample; crossfading between them removes highs instead of producing the
+      comb-filter "swish" a causal IIR would.
+    * The corner is deliberately low. Playback multiplies every frequency by
+      pitch = speed / base, so a 200 Hz corner is heard around 1 kHz at 5x
+      speed - still obviously dull next to the ~10 kHz open-air source.
+    """
+    out = lowpass(source, cutoff_hz, order=2)
+    peak = float(np.max(np.abs(out)))
+    return out / (peak + 1e-9) if peak > 1e-9 else out
+
+
 def write(path, data):
     data = seamless(data)
     peak = float(np.max(np.abs(data)))
@@ -221,8 +239,17 @@ def main():
         write(os.path.join(out, name + ".ogg"), build_vvvf(i, mod_index, f0))
     # 32 pulses on motor_1 keeps its heard carrier at 40*speed, matching
     # motor_2 (40 pulses, base 64, playback pitch speed/64).
-    write(os.path.join(out, "motor_1.ogg"), build_motor(1, 20.0, 32, 5000.0))
+    motor1 = build_motor(1, 20.0, 32, 5000.0)
+    write(os.path.join(out, "motor_1.ogg"), motor1)
     write(os.path.join(out, "motor_2.ogg"), build_motor(2, 64.0, 40, 5800.0))
+
+    # Occlusion twins. Built from the SAME base waveforms as vvvf_1/motor_1 so
+    # they stay sample-aligned at any playback pitch: vvvf_muffled keeps the
+    # inverter's low slot harmonics and drops the switching whine; motor_muffled
+    # keeps the hum and drops the gear/air floor.
+    write(os.path.join(out, "vvvf_muffled.ogg"), build_muffled(
+        build_vvvf(1, BANDS[0][1], BANDS[0][2]), 210.0))
+    write(os.path.join(out, "motor_muffled.ogg"), build_muffled(motor1, 190.0))
     print("done ->", os.path.normpath(out))
 
 

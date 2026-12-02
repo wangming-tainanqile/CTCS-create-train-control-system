@@ -187,18 +187,6 @@ public final class TrainAudioTicker {
                     ? nearest.position()
                     : new Vec3(centreX / weightSum, centreY / weightSum, centreZ / weightSum);
 
-            float gain = ridden ? 1F : distanceGain(dist);
-            float muffle = ridden ? 0F : AudioEnvironment.occlusion(level, ear, source);
-            // Occluded sound gets quieter, never silent: a train heard through a
-            // wall is still recognisably a train.
-            gain *= 1F - 0.85F * muffle;
-            // Track the smoothed gain here so the non-layered loops (diesel,
-            // steam, custom) get the same click-free behaviour as the VVVF stack.
-            float previousGain = SMOOTH_GAIN.getOrDefault(id, gain);
-            gain = previousGain + (gain - previousGain) * 0.25F;
-            SMOOTH_GAIN.put(id, gain);
-            float doppler = ridden ? 1F : doppler(id, dist, level.getGameTime());
-
             // Single-player reads the local profile store; on a dedicated server
             // fall back to the packet-mirrored entry.
             TrainProfile local = TrainProfileStore.get(id);
@@ -206,8 +194,20 @@ public final class TrainAudioTicker {
             int runSound = local != null ? local.runSound.ordinal() : synced.runSound();
             int startSound = local != null ? local.startSound.ordinal() : synced.startSound();
             String customId = local != null ? local.customSoundId : synced.customSoundId();
-
             boolean wantVvvf = runSound == 1 || startSound == 2; // ELECTRIC
+
+            float gain = ridden ? 1F : distanceGain(dist);
+            float muffle = ridden ? 0F : AudioEnvironment.occlusion(level, ear, source);
+            // Occluded sound gets quieter, never silent. The layered VVVF stack
+            // also loses its highs through the low-pass twins, so it needs less
+            // brute-force attenuation here; plain loops keep the old curve.
+            gain *= 1F - (wantVvvf ? 0.55F : 0.85F) * muffle;
+            // Track the smoothed gain here so the non-layered loops (diesel,
+            // steam, custom) get the same click-free behaviour as the VVVF stack.
+            float previousGain = SMOOTH_GAIN.getOrDefault(id, gain);
+            gain = previousGain + (gain - previousGain) * 0.25F;
+            SMOOTH_GAIN.put(id, gain);
+            float doppler = ridden ? 1F : doppler(id, dist, level.getGameTime());
             boolean wantPlain = runSound == 2 || runSound == 3 || runSound == 4;
             if (SEEN_REPORTED.add(id))
                 report(String.format("§b[CTCS] 声音检测：列车 %s，距离 %.0f m，遮挡 %.0f%%，配置=%s，运行音=%d，起步音=%d，应播放=%s",
@@ -233,7 +233,10 @@ public final class TrainAudioTicker {
                 report(String.format("§a[CTCS] 已启动%s音效：列车 %s（运行音=%d，起步音=%d）",
                         wantVvvf ? "VVVF " : "", id, runSound, startSound));
             }
-            playback.update(speedKmh, gain, doppler, source.x, source.y, source.z);
+            // Non-layered loops have no low-pass twin; tell them the occlusion
+            // was already handled by the gain curve above.
+            playback.update(speedKmh, gain, doppler, wantVvvf ? muffle : 0F,
+                    source.x, source.y, source.z);
         }
 
         for (UUID id : new ArrayList<>(PLAYBACKS.keySet())) {

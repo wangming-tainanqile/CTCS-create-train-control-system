@@ -35,6 +35,13 @@ public final class VvvfPlayback {
     private final LoopingPlayback[] motor = new LoopingPlayback[2];
     private final LoopingPlayback single;
     /**
+     * Occlusion twins of vvvf_1 / motor_1. Both are zero-phase filtered copies
+     * of the same base waveform, so they stay sample-aligned with the open-air
+     * layers at any pitch and can be crossfaded without comb filtering.
+     */
+    private final LoopingPlayback vvvfMuffled;
+    private final LoopingPlayback motorMuffled;
+    /**
      * Per-layer volume/pitch ramp state. Handing a band straight to the sound
      * engine makes every gear change a click; real inverters glide between
      * modulation modes, so the layers are eased instead of switched.
@@ -47,6 +54,11 @@ public final class VvvfPlayback {
     private final float[] motorSmooth = new float[2];
     private final float[] motorPitchTarget = { 1F, 1F };
     private final float[] motorPitchSmooth = { 1F, 1F };
+    /** Crossfade weights/smoothing for the two low-pass twins. */
+    private final float[] muffledTarget = new float[2];
+    private final float[] muffledSmooth = new float[2];
+    private final float[] muffledPitchTarget = { 1F, 1F };
+    private final float[] muffledPitchSmooth = { 1F, 1F };
     /**
      * Fundamental baked into each generated VVVF sample. Playback pitch is
      * speed / base, and every sample carries 40 switching periods, so the
@@ -80,10 +92,16 @@ public final class VvvfPlayback {
                 motor[i] = new LoopingPlayback(m[i]);
                 Minecraft.getInstance().getSoundManager().play(motor[i]);
             }
+            vvvfMuffled = new LoopingPlayback(CSTCMod.VVVF_MUFFLED.get());
+            motorMuffled = new LoopingPlayback(CSTCMod.MOTOR_MUFFLED.get());
+            Minecraft.getInstance().getSoundManager().play(vvvfMuffled);
+            Minecraft.getInstance().getSoundManager().play(motorMuffled);
             single = null;
         } else {
             single = new LoopingPlayback(plain);
             Minecraft.getInstance().getSoundManager().play(single);
+            vvvfMuffled = null;
+            motorMuffled = null;
         }
     }
 
@@ -99,10 +117,13 @@ public final class VvvfPlayback {
         ended = true;
         for (LoopingPlayback p : vvvf) if (p != null) p.stopSound();
         for (LoopingPlayback p : motor) if (p != null) p.stopSound();
+        if (vvvfMuffled != null) vvvfMuffled.stopSound();
+        if (motorMuffled != null) motorMuffled.stopSound();
         if (single != null) single.stopSound();
     }
 
-    public void update(float speedKmh, float gain, float doppler, double x, double y, double z) {
+    public void update(float speedKmh, float gain, float doppler, float muffle,
+                       double x, double y, double z) {
         // NOTE: do NOT check entity.isRemoved() here. Client-side rendered
         // carriage entities can report removed transiently, which previously
         // called stopPlayback() every frame and left the train completely silent.
@@ -110,6 +131,8 @@ public final class VvvfPlayback {
             return;
         this.distanceGain = Math.max(0F, Math.min(1F, gain));
         float passBy = Math.max(0.5F, Math.min(1.6F, doppler));
+        // 0 = open air (normal layers), 1 = buried behind walls (low-pass twins).
+        float occlusion = Math.max(0F, Math.min(1F, muffle));
         // Speed comes from TrainAudioTicker, which prefers the server's
         // authoritative reading. Carriage.train is null on the client
         // (Create.RAILWAYS.trains is server only), so it cannot be read here.
@@ -135,15 +158,25 @@ public final class VvvfPlayback {
         float sf = speedKmh * 1.2F; // driving frequency estimate
         for (LoopingPlayback p : vvvf) if (p != null) p.setLocation(x, y, z);
         for (LoopingPlayback p : motor) if (p != null) p.setLocation(x, y, z);
+        vvvfMuffled.setLocation(x, y, z);
+        motorMuffled.setLocation(x, y, z);
+
+        // Occlusion crossfade: the open layers and their low-pass twins share
+        // the same base frequency, so a single `occlusion` weight keeps pitch
+        // identical on both sides of the fade - only the timbre changes.
+        float clarity = 1F - occlusion;
 
         if (sf <= 0.1F) {
             // Parked: keep one quiet inverter layer alive so a powered train is
             // audibly "on", instead of dropping every channel to zero volume.
             Arrays.fill(targetVolume, 0F);
-            targetVolume[0] = IDLE_VOLUME * distanceGain;
+            targetVolume[0] = IDLE_VOLUME * distanceGain * clarity;
             Arrays.fill(targetPitch, passBy);
             Arrays.fill(motorTarget, 0F);
             Arrays.fill(motorPitchTarget, passBy);
+            muffledTarget[0] = IDLE_VOLUME * distanceGain * occlusion;
+            muffledTarget[1] = 0F;
+            Arrays.fill(muffledPitchTarget, passBy);
             applyRamp();
             return;
         }
@@ -184,8 +217,16 @@ public final class VvvfPlayback {
         } else {
             active = 7;
         }
-        targetVolume[active] = Math.max(vvvfVolume, IDLE_VOLUME * 0.5F) * distanceGain;
-        motorTarget[sf < 32F ? 0 : 1] = motorTarget[sf < 32F ? 0 : 1] * distanceGain;
+        targetVolume[active] = Math.max(vvvfVolume, IDLE_VOLUME * 0.5F) * distanceGain * clarity;
+        motorTarget[sf < 32F ? 0 : 1] = motorTarget[sf < 32F ? 0 : 1] * distanceGain * clarity;
+
+        // Twins are built from vvvf_1 / motor_1 (base 10 / 20 Hz). Using their
+        // own bases keeps the fundamental at `sf` just like the open layers,
+        // so the crossfade stays pitch-aligned while the highs disappear.
+        muffledTarget[0] = vvvfVolume * distanceGain * occlusion;
+        muffledTarget[1] = motorVolume * distanceGain * occlusion;
+        muffledPitchTarget[0] = Math.max(0.1F, sf / 10F) * passBy;
+        muffledPitchTarget[1] = Math.max(0.1F, sf / 20F) * passBy;
 
         applyRamp();
     }
@@ -202,6 +243,8 @@ public final class VvvfPlayback {
             System.arraycopy(targetPitch, 0, smoothPitch, 0, 8);
             System.arraycopy(motorTarget, 0, motorSmooth, 0, 2);
             System.arraycopy(motorPitchTarget, 0, motorPitchSmooth, 0, 2);
+            System.arraycopy(muffledTarget, 0, muffledSmooth, 0, 2);
+            System.arraycopy(muffledPitchTarget, 0, muffledPitchSmooth, 0, 2);
             rampPrimed = true;
         }
         for (int i = 0; i < 8; i++) {
@@ -215,6 +258,13 @@ public final class VvvfPlayback {
             motorPitchSmooth[i] += (motorPitchTarget[i] - motorPitchSmooth[i]) * VOLUME_RAMP;
             motor[i].setVolume(motorSmooth[i]);
             motor[i].setPitch(motorPitchSmooth[i]);
+        }
+        for (int i = 0; i < 2; i++) {
+            muffledSmooth[i] += (muffledTarget[i] - muffledSmooth[i]) * VOLUME_RAMP;
+            muffledPitchSmooth[i] += (muffledPitchTarget[i] - muffledPitchSmooth[i]) * PITCH_RAMP;
+            LoopingPlayback twin = i == 0 ? vvvfMuffled : motorMuffled;
+            twin.setVolume(muffledSmooth[i]);
+            twin.setPitch(muffledPitchSmooth[i]);
         }
     }
 
