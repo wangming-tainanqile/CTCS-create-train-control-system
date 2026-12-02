@@ -15,17 +15,29 @@ public class AtpStatus {
     public final float maxSpeedKmh;
     /** Live speed from the server train, in km/h. Negative means "unknown". */
     public final float speedKmh;
+    /** True when the server train has crashed/derailed; audio must stop. */
+    public final boolean derailed;
 
     public AtpStatus(Zone zone, double distance, float limitKmh, float maxSpeedKmh) {
-        this(zone, distance, limitKmh, maxSpeedKmh, -1F);
+        this(zone, distance, limitKmh, maxSpeedKmh, -1F, false);
+    }
+
+    public AtpStatus(Zone zone, double distance, float limitKmh, float maxSpeedKmh, boolean derailed) {
+        this(zone, distance, limitKmh, maxSpeedKmh, -1F, derailed);
     }
 
     public AtpStatus(Zone zone, double distance, float limitKmh, float maxSpeedKmh, float speedKmh) {
+        this(zone, distance, limitKmh, maxSpeedKmh, speedKmh, false);
+    }
+
+    public AtpStatus(Zone zone, double distance, float limitKmh, float maxSpeedKmh,
+                     float speedKmh, boolean derailed) {
         this.zone = zone;
         this.distance = distance;
         this.limitKmh = limitKmh;
         this.maxSpeedKmh = maxSpeedKmh;
         this.speedKmh = speedKmh;
+        this.derailed = derailed;
     }
 
     public static final AtpStatus CLEAR =

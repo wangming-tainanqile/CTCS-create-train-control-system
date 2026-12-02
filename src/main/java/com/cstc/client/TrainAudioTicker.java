@@ -129,6 +129,14 @@ public final class TrainAudioTicker {
             // contraptions as removed, which used to stop/restart sound every few ticks.
             if (distSq > STOP_DIST_SQ)
                 continue;
+            // A crashed train is not "idling" - it must be silent. Create
+            // releases the graph on crash, but the carriage entity can still
+            // be rendered, so without this the VVVF loops keep humming at the
+            // wreck forever.
+            if (AtpHudState.get(id).derailed) {
+                stop(id);
+                continue;
+            }
             audible.add(id);
             // Smooth 0..1 distance gain: full inside NEAR_DIST, eased to 0 at
             // FAR_DIST. Ridden trains (dist == -1) stay at full volume.

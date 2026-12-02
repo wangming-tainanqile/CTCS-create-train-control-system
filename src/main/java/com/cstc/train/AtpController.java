@@ -192,8 +192,17 @@ public final class AtpController {
     }
 
     public static void tick(Level level, Train train, boolean backwards) {
-        if (level == null || level.isClientSide || train == null || train.graph == null)
+        if (level == null || level.isClientSide || train == null)
             return;
+        // A crashed/derailed train has no graph, but the client still needs to
+        // know: otherwise its traction loops keep humming at the wreck and the
+        // HUD keeps showing "ATP 正常".
+        if (train.derailed || train.graph == null) {
+            publish(level, train,
+                    new AtpStatus(AtpStatus.Zone.STOP, 0, 0, Float.MAX_VALUE, 0F, true),
+                    false, false);
+            return;
+        }
         tickCounter++;
         long gameTime = level.getGameTime();
         expireYields(gameTime);
@@ -269,6 +278,10 @@ public final class AtpController {
 
         Map<TrackEdge, List<TrackObstacle>> occupancy = buildOccupancy(train.graph, train);
         ScanResult scan = scanAhead(train.graph, train, leadingPoint, occupancy, scanDist, null);
+        // Graph occupancy deliberately skips derailed trains (they have no
+        // graph), but their carriages are still physically on the rails. A
+        // following train must brake for the wreck, not sail through it.
+        scan = mergePhysicalObstacle(train, leadingPoint, scan, scanDist);
 
         // Runs before any early return below: a train already parked by ATP is
         // the one most in need of its throttle being handed back.
@@ -377,7 +390,7 @@ public final class AtpController {
                 recordHold(train, other, gameTime);
             }
             publish(level, train,
-                    new AtpStatus(AtpStatus.Zone.STOP, closest, 0, maxSpeedKmh(train)), yielding, aside);
+                    new AtpStatus(AtpStatus.Zone.STOP, closest, 0, maxSpeedKmh(train), train.derailed), yielding, aside);
             return;
         }
 
@@ -407,7 +420,7 @@ public final class AtpController {
         }
 
         publish(level, train,
-                new AtpStatus(zone, closest, (float) (maxSafeSpeed * 72), maxSpeedKmh(train)), yielding, aside);
+                new AtpStatus(zone, closest, (float) (maxSafeSpeed * 72), maxSpeedKmh(train), train.derailed), yielding, aside);
     }
 
     private static int priorityOf(TrainProfile profile) {
@@ -444,6 +457,82 @@ public final class AtpController {
             }
         }
         return occupancy;
+    }
+
+    /**
+     * Graph occupancy cannot see derailed trains: Create clears their graph on
+     * crash, so buildOccupancy() skips them entirely. Their carriage entities
+     * are still sitting on/near the rails, though, and hitting that wreck is
+     * exactly what a following train must avoid. Add a conservative physical
+     * proximity check for those cases.
+     */
+    private static ScanResult mergePhysicalObstacle(Train self, TravellingPoint leading,
+                                                    ScanResult graphScan, double scanDist) {
+        if (Create.RAILWAYS == null || Create.RAILWAYS.trains == null || self.graph == null)
+            return graphScan;
+        Vec3 selfPos = leading.getPosition(self.graph);
+        if (selfPos == null)
+            return graphScan;
+        Vec3 dir = travelDirection(self, leading, selfPos);
+
+        double closest = graphScan.distance();
+        Train owner = graphScan.other();
+        for (Train other : Create.RAILWAYS.trains.values()) {
+            if (other == self || other.carriages == null)
+                continue;
+            // Live trains on the same graph are already handled by scanAhead.
+            // Only derailed/off-graph wrecks need this fallback.
+            if (!other.derailed && other.graph == self.graph)
+                continue;
+            for (Carriage carriage : other.carriages) {
+                var entity = carriage.anyAvailableEntity();
+                if (entity == null)
+                    continue;
+                Vec3 p = entity.position();
+                if (p == null || Math.abs(p.y - selfPos.y) > 12)
+                    continue;
+                double dx = p.x - selfPos.x;
+                double dz = p.z - selfPos.z;
+                double horizontal = Math.hypot(dx, dz);
+                if (horizontal > scanDist || horizontal < 0.5)
+                    continue;
+                // Anything within 12 blocks counts regardless of orientation:
+                // a wreck can lie sideways across the rails.
+                if (dir != null && horizontal > 12 && (dx * dir.x + dz * dir.z) / horizontal < -0.2)
+                    continue;
+                if (horizontal < closest) {
+                    closest = horizontal;
+                    owner = other;
+                }
+            }
+        }
+        return closest < graphScan.distance() ? new ScanResult(closest, owner) : graphScan;
+    }
+
+    /** Forward unit vector of the leading point, used by the wreck fallback. */
+    private static Vec3 travelDirection(Train train, TravellingPoint leading, Vec3 selfPos) {
+        try {
+            TravellingPoint probe = new TravellingPoint();
+            probe.node1 = leading.node1;
+            probe.node2 = leading.node2;
+            probe.edge = leading.edge;
+            probe.position = leading.position;
+            TravellingPoint.ITrackSelector selector = train.navigation != null
+                    ? train.navigation.controlSignalScout()
+                    : (g, pairs) -> pairs.getSecond().get(0);
+            probe.travel(train.graph, 0.1, selector,
+                    probe.ignoreEdgePoints(), probe.ignoreTurns());
+            Vec3 next = probe.getPosition(train.graph);
+            if (next != null) {
+                Vec3 d = next.subtract(selfPos);
+                if (d.lengthSqr() > 1e-6)
+                    return d.normalize();
+            }
+        } catch (Throwable ignored) {
+            // A failed direction probe only disables the "ahead" filter; the
+            // very-close wreck case still works.
+        }
+        return null;
     }
 
     /** True while {@code self} has decided to look past {@code obstacle}. */
@@ -724,12 +813,19 @@ public final class AtpController {
         }
         LATEST_STATUS.put(train.id, status);
         Long last = LAST_STATUS_SEND.get(train.id);
-        if (last != null && tickCounter - last < 5)
+        // A crash status must go out immediately; the normal 5-tick throttle
+        // would otherwise leave the client hearing traction loops at the wreck.
+        if (!status.derailed && last != null && tickCounter - last < 5)
             return;
         LAST_STATUS_SEND.put(train.id, tickCounter);
 
         TravellingPoint point = leadingPoint(train, train.currentlyBackwards);
         Vec3 pos = point == null || train.graph == null ? null : point.getPosition(train.graph);
+        if (pos == null && train.carriages != null && !train.carriages.isEmpty()) {
+            var entity = train.carriages.get(0).anyAvailableEntity();
+            if (entity != null)
+                pos = entity.position();
+        }
         if (pos == null)
             return;
 
@@ -738,9 +834,11 @@ public final class AtpController {
         // The client's Create Train mirror has speed == 0 (server-authoritative),
         // so displays/HUD must read the speed we send from the real server train.
         float liveSpeedKmh = (float) Math.abs(train.speed) * 72F;
+        // Crash state rides in the high zone bit (see ClientboundAtpPacket).
+        int zoneCode = status.zone.ordinal() + (status.derailed ? AtpStatus.Zone.values().length : 0);
         ClientboundAtpPacket packet = new ClientboundAtpPacket(
                 train.id, status.limitKmh, maxSpeed,
-                (float) Math.min(status.distance, 999.0), status.zone.ordinal(), liveSpeedKmh);
+                (float) Math.min(status.distance, 999.0), zoneCode, liveSpeedKmh);
 
         TrainProfile profile = TrainProfileStore.get(train.id);
         String stationName = "—";

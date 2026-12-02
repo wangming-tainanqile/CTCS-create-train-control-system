@@ -135,7 +135,10 @@ public final class DashboardOverlay {
                 && Math.abs(extras.junctionDistance() - status.distance) < 3;
         String atpText;
         int atpColor;
-        if (!extras.atpInstalled()) {
+        if (status.derailed) {
+            atpText = "ATP 脱轨 / 事故停车";
+            atpColor = RED;
+        } else if (!extras.atpInstalled()) {
             atpText = "ATP 未安装模块";
             atpColor = MUTED;
         } else if (status.zone == AtpStatus.Zone.SLOWDOWN

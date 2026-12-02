@@ -38,9 +38,12 @@ public record ClientboundAtpPacket(UUID trainId, float limitKmh, float maxSpeedK
 
     public static void handle(ClientboundAtpPacket packet, IPayloadContext context) {
         AtpStatus.Zone[] zones = AtpStatus.Zone.values();
-        int index = Math.max(0, Math.min(zones.length - 1, packet.zone));
+        // The codec supports at most six fields. Crash state rides in the high
+        // bit of `zone`: ordinal + zones.length means derailed.
+        boolean derailed = packet.zone >= zones.length;
+        int index = Math.max(0, Math.min(zones.length - 1, packet.zone - (derailed ? zones.length : 0)));
         AtpHudState.update(packet.trainId,
                 new AtpStatus(zones[index], packet.distance, packet.limitKmh, packet.maxSpeedKmh,
-                        packet.speedKmh));
+                        packet.speedKmh, derailed));
     }
 }
