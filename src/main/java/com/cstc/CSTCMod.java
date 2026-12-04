@@ -9,6 +9,7 @@ import com.cstc.block.TrainDisplayBlock;
 import com.cstc.config.CSTCConfig;
 import com.cstc.network.ModPackets;
 import com.cstc.train.TrainProfileStore;
+import com.cstc.util.DebugLog;
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.api.behaviour.interaction.MovingInteractionBehaviour;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -26,6 +27,7 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -155,6 +157,7 @@ public class CSTCMod {
 
         modEventBus.addListener(this::commonSetup);
         modEventBus.addListener(this::buildCreativeTab);
+        NeoForge.EVENT_BUS.addListener(this::onServerStarted);
         NeoForge.EVENT_BUS.addListener(this::onServerStopping);
 
         LOGGER.info("[CTCS] Train control mod loaded. ATP={}, HUD={}",
@@ -198,8 +201,13 @@ public class CSTCMod {
         }
     }
 
+    private void onServerStarted(ServerStartedEvent event) {
+        DebugLog.reset();
+    }
+
     private void onServerStopping(ServerStoppingEvent event) {
         TrainProfileStore.save();
-        CSTCConfig.save();
+        // Never clobber an externally edited cstc.json with stale in-memory values.
+        CSTCConfig.saveIfDirty();
     }
 }

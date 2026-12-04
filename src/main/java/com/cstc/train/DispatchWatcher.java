@@ -1,7 +1,7 @@
 package com.cstc.train;
 
 import com.cstc.CSTCMod;
-import com.cstc.config.CSTCConfig;
+import com.cstc.util.DebugLog;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import net.minecraft.server.MinecraftServer;
@@ -80,7 +80,7 @@ public final class DispatchWatcher {
         // if (!reviveDone && ticks >= 60) { ... autoRevive(server) ... }
         reviveDone = true;
 
-        if (!CSTCConfig.debugLogging)
+        if (!DebugLog.enabled())
             return;
         if (ticks < FIRST_DUMP_TICKS || (ticks - FIRST_DUMP_TICKS) % REPEAT_TICKS != 0)
             return;
@@ -102,6 +102,7 @@ public final class DispatchWatcher {
                     line += " " + DispatchDiagnostics.reachability(train)
                             + " " + DispatchDiagnostics.destinationProbe(train);
                 CSTCMod.LOGGER.info("[DISPATCH] {}", line);
+                DebugLog.mark();
             }
         }
         LAST_VERDICT.keySet().removeIf(id -> !Create.RAILWAYS.trains.containsKey(id));

@@ -91,6 +91,8 @@ public final class CSTCConfig {
     public static boolean debugLogging = false;
 
     private static final Path FILE = FMLPaths.CONFIGDIR.get().resolve("cstc.json");
+    /** Only save on shutdown when a value actually changed in memory. */
+    private static boolean dirty;
 
     private CSTCConfig() {
     }
@@ -120,7 +122,10 @@ public final class CSTCConfig {
             relaxPathTurns = getBool(o, "relaxPathTurns", relaxPathTurns);
             pathTurnThreshold = getDouble(o, "pathTurnThreshold", pathTurnThreshold);
             debugLogging = getBool(o, "debugLogging", debugLogging);
+            dirty = false;
         } catch (Exception e) {
+            // Do not let a corrupt file be replaced by in-memory defaults on stop.
+            dirty = false;
             CSTCMod.LOGGER.error("[CTCS] Failed to load config", e);
         }
     }
@@ -148,9 +153,33 @@ public final class CSTCConfig {
             o.addProperty("debugLogging", debugLogging);
             Files.createDirectories(FILE.getParent());
             Files.writeString(FILE, o.toString(), StandardCharsets.UTF_8);
+            dirty = false;
         } catch (Exception e) {
             CSTCMod.LOGGER.error("[CTCS] Failed to save config", e);
         }
+    }
+
+    /** Mark the in-memory config as changed so the next save is warranted. */
+    public static void markDirty() {
+        dirty = true;
+    }
+
+    /** Save only if something actually changed this session. */
+    public static void saveIfDirty() {
+        if (dirty)
+            save();
+    }
+
+    /**
+     * Runtime toggle used by {@code /ctcs debug}. Persists immediately so an
+     * external edit to cstc.json is never clobbered by a stale in-memory copy.
+     */
+    public static void setDebugLogging(boolean value) {
+        if (debugLogging == value)
+            return;
+        debugLogging = value;
+        dirty = true;
+        save();
     }
 
     private static boolean getBool(JsonObject o, String key, boolean fallback) {

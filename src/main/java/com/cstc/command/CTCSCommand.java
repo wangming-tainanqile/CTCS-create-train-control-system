@@ -45,6 +45,13 @@ public final class CTCSCommand {
                             : "§a已清理 " + n + " 列无实体、无轨道点的残骸记录。");
                     return 1;
                 }))
+                .then(Commands.literal("debug").executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    CSTCConfig.setDebugLogging(!CSTCConfig.debugLogging);
+                    say(player, "§b[CTCS] debugLogging=" + CSTCConfig.debugLogging
+                            + "（已立即写入 config/cstc.json，每会话最多 2000 行）");
+                    return 1;
+                }))
                 .then(Commands.literal("revive").executes(ctx -> {
                     ServerPlayer player = ctx.getSource().getPlayerOrException();
                     revive(player);

@@ -4,6 +4,7 @@ import com.cstc.CSTCMod;
 import com.cstc.config.CSTCConfig;
 import com.cstc.network.ClientboundAtpPacket;
 import com.cstc.network.ClientboundTrainExtrasPacket;
+import com.cstc.util.DebugLog;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.Train;
@@ -54,7 +55,6 @@ public final class AtpController {
      * "[ATP]" line fire ~20x per second and flood latest.log.
      */
     private static final int DEBUG_LOG_INTERVAL_TICKS = 20;
-    private static final Map<UUID, Long> LAST_DEBUG_LOG_TICK = new HashMap<>();
 
     /** How many ticks a yield marker stays valid without being refreshed. */
     private static final long YIELD_TTL = 20L;
@@ -225,7 +225,7 @@ public final class AtpController {
         double curTargetKmh = Math.abs(train.targetSpeed) * 72.0;
         Double prevTargetKmh = LAST_TARGET.put(train.id, curTargetKmh);
         boolean atpZeroedLast = Boolean.TRUE.equals(ATP_ZEROED_LAST_TICK.remove(train.id));
-        if (CSTCConfig.debugLogging && prevTargetKmh != null
+        if (DebugLog.enabled() && prevTargetKmh != null
                 && prevTargetKmh >= 15.0 && curTargetKmh < 1.0) {
             String head = train.name != null ? train.name.getString() : "?";
             GlobalStation dest = train.navigation == null ? null : train.navigation.destination;
@@ -239,6 +239,7 @@ public final class AtpController {
                     LATEST_STATUS.getOrDefault(train.id, AtpStatus.CLEAR).zone,
                     HELD_TARGET.containsKey(train.id), destStr, signalBlocks(train),
                     TrainModules.hasAtp(train, level));
+            DebugLog.mark();
         }
 
         boolean atpInstalled = TrainModules.hasAtp(train, level);
@@ -433,22 +434,13 @@ public final class AtpController {
     }
 
     /**
-     * Whether this train may emit one debug line now. Uses game time so the
-     * rate stays constant no matter how many mixins call tick() per tick.
-     * Also guards the logger level so a disabled INFO appender skips all of
-     * the string building below.
+     * Whether this train may emit one debug line now. Game-time throttling
+     * keeps the rate constant across multiple mixin calls; DebugLog adds the
+     * session budget and the cheap logger/config gate.
      */
     private static boolean shouldDebugLog(Level level, UUID trainId) {
-        if (!CSTCConfig.debugLogging || !CSTCMod.LOGGER.isInfoEnabled())
-            return false;
-        long now = level == null ? 0L : level.getGameTime();
-        if (trainId == null)
-            return true;
-        Long last = LAST_DEBUG_LOG_TICK.get(trainId);
-        if (last != null && now - last < DEBUG_LOG_INTERVAL_TICKS)
-            return false;
-        LAST_DEBUG_LOG_TICK.put(trainId, now);
-        return true;
+        return DebugLog.allow(trainId, level == null ? 0L : level.getGameTime(),
+                DEBUG_LOG_INTERVAL_TICKS);
     }
 
     /** Round to one decimal without String.format allocation on debug paths. */
@@ -658,9 +650,11 @@ public final class AtpController {
             // stays parked forever after the block actually clears.
             releaseHold(self);
             HOLDS.remove(self.id);
-            if (CSTCConfig.debugLogging)
+            if (DebugLog.enabled()) {
                 CSTCMod.LOGGER.info("[ATP] released {} from obstacle {} ({})",
                         self.id, state.obstacle(), moving ? "moving away" : "gone");
+                DebugLog.mark();
+            }
         }
         // Otherwise: obstacle is real and stationary -> KEEP the hold. Do not
         // ignore it and do not release. Following a stopped train is correct.
@@ -701,9 +695,11 @@ public final class AtpController {
         // Only a brief stand-down so the freshly restored throttle can take
         // effect; do NOT ignore other trains - that disabled real protection.
         STANDBY_UNTIL.put(train.id, gameTime + 20);
-        if (CSTCConfig.debugLogging)
+        if (DebugLog.enabled()) {
             CSTCMod.LOGGER.info("[ATP] force-released {} - obstacle {} no longer live",
                     train.id, obstacleId);
+            DebugLog.mark();
+        }
     }
 
     private static void addPoint(Map<TrackEdge, List<TrackObstacle>> map, TravellingPoint point, Train owner) {

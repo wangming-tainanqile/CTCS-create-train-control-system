@@ -158,6 +158,7 @@ HUD 上会显示该车的 `P0–P9` 优先级与让行状态。因为多数人�
 电力列车停稳时会保留一层很轻的逆变器底噪（表示列车带电），起步后按速度切换 VVVF 频段与电机音层。
 
 进入游戏不再自动弹欢迎信息；需要查看状态时手动运行 `/ctcs fix`。
+调试日志默认关闭，按 `/ctcs debug` 切换（会立刻写回 `config/cstc.json`），不要手改文件后再靠退出保存。
 
 ---
 
@@ -176,7 +177,7 @@ HUD 上会显示该车的 `P0–P9` 优先级与让行状态。因为多数人�
 | `safetyFactor` | `0.85` | 制动曲线安全系数，越小越保守 |
 | `stationWarningDistance` | `30.0` | 到站提示音触发距离 |
 | `passingSidingEnabled` | `true` | 是否启用低优先级列车右转进侧线的会让逻辑 |
-| `debugLogging` | `false` | 输出 `[CTCS]` / `[ATP]` 调试日志；已按每车每秒最多 1 条节流，不会刷爆 latest.log |
+| `debugLogging` | `false` | 输出 `[CTCS]` / `[ATP]` 调试日志；每车每秒最多 1 条，且**每会话最多 2000 行**，超预算自动关闭并写回 `false`。用 `/ctcs debug` 可即时开关，退出时不会再用旧内存值覆盖外部修改。 |
 
 其他数据文件：`config/cstc_train_profiles.json`（逐车参数）。
 
