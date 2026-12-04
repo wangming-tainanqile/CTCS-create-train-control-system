@@ -85,6 +85,23 @@ public final class TrainAudioTicker {
     /** Once-per-train wind diagnostic during /ctcs fix, for the current pass-by. */
     private static final Set<UUID> WIND_REPORTED = new HashSet<>();
 
+    /**
+     * Scanning every rendered entity every client tick is pure overhead: the
+     * set of carriage entities changes rarely, while their positions change
+     * every tick. Refresh the entity list a few times per second instead.
+     */
+    private static final List<CarriageContraptionEntity> CARRIAGE_CACHE = new ArrayList<>();
+    private static long lastCarriageScanTick = Long.MIN_VALUE;
+
+    /**
+     * Occlusion walks up to 160 block samples per train per tick. Walls do not
+     * change that fast, so reuse the result for a few ticks unless the listener
+     * or the train moved far enough for it to matter.
+     */
+    private static final Map<UUID, OcclusionSample> OCCLUSION_CACHE = new HashMap<>();
+    private static final int OCCLUSION_TTL_TICKS = 5;
+    private static final double OCCLUSION_MOVE_EPS_SQ = 64.0;
+
     /** Set by /ctcs fix: send one-shot diagnostics to the player's chat, not latest.log. */
     private static boolean reportToChat = false;
     private static int reportTicks = 0;
@@ -129,16 +146,28 @@ public final class TrainAudioTicker {
 
         Entity vehicle = mc.player.getVehicle();
         Vec3 ear = mc.player.getEyePosition();
+        long tick = level.getGameTime();
 
         // Collect every carriage in earshot, grouped per train. A train is not a
         // point source: using only the nearest carriage made the source position
         // (and therefore the level and Doppler) jump a whole car length every
         // time a different carriage became the nearest one.
+        // The expensive part is walking entitiesForRendering(), not reading the
+        // cached entities' positions, so refresh only every few ticks.
+        if (tick - lastCarriageScanTick >= 5 || tick < lastCarriageScanTick) {
+            CARRIAGE_CACHE.clear();
+            for (Entity entity : level.entitiesForRendering()) {
+                if (entity instanceof CarriageContraptionEntity carriage && carriage.trainId != null)
+                    CARRIAGE_CACHE.add(carriage);
+            }
+            lastCarriageScanTick = tick;
+        }
+
         Map<UUID, List<CarriageContraptionEntity>> byTrain = new HashMap<>();
-        for (Entity entity : level.entitiesForRendering()) {
-            if (!(entity instanceof CarriageContraptionEntity carriage) || carriage.trainId == null)
+        for (CarriageContraptionEntity carriage : CARRIAGE_CACHE) {
+            if (carriage.trainId == null)
                 continue;
-            if (entity != vehicle && carriage.distanceToSqr(mc.player) > PROBE_DIST_SQ)
+            if (carriage != vehicle && carriage.distanceToSqr(mc.player) > PROBE_DIST_SQ)
                 continue;
             byTrain.computeIfAbsent(carriage.trainId, key -> new ArrayList<>())
                     .add(carriage);
@@ -204,7 +233,7 @@ public final class TrainAudioTicker {
             boolean wantVvvf = runSound == 1 || startSound == 2; // ELECTRIC
 
             float gain = ridden ? 1F : distanceGain(dist);
-            float muffle = ridden ? 0F : AudioEnvironment.occlusion(level, ear, source);
+            float muffle = ridden ? 0F : occlusionCached(id, level, ear, source, tick);
             // Occluded sound gets quieter, never silent. The layered VVVF stack
             // also loses its highs through the low-pass twins, so it needs less
             // brute-force attenuation here; plain loops keep the old curve.
@@ -262,6 +291,22 @@ public final class TrainAudioTicker {
             if (!audible.contains(id))
                 stop(id);
         }
+    }
+
+    /**
+     * Cached acoustic occlusion. Recompute at most every few ticks, or sooner
+     * when the listener / train moved far enough that the old ray is stale.
+     */
+    private static float occlusionCached(UUID id, ClientLevel level, Vec3 ear, Vec3 source, long tick) {
+        OcclusionSample sample = OCCLUSION_CACHE.get(id);
+        if (sample != null && tick - sample.tick() < OCCLUSION_TTL_TICKS
+                && ear.distanceToSqr(sample.ear()) < OCCLUSION_MOVE_EPS_SQ
+                && source.distanceToSqr(sample.source()) < OCCLUSION_MOVE_EPS_SQ) {
+            return sample.value();
+        }
+        float value = AudioEnvironment.occlusion(level, ear, source);
+        OCCLUSION_CACHE.put(id, new OcclusionSample(tick, ear, source, value));
+        return value;
     }
 
     /**
@@ -386,6 +431,7 @@ public final class TrainAudioTicker {
         DIST_HISTORY.remove(id);
         SMOOTH_DOPPLER.remove(id);
         SMOOTH_GAIN.remove(id);
+        OCCLUSION_CACHE.remove(id);
         SPEED_REPORTED.remove(id);
         WIND_REPORTED.remove(id);
     }
@@ -393,11 +439,17 @@ public final class TrainAudioTicker {
     private static void stopAll() {
         for (UUID id : new ArrayList<>(PLAYBACKS.keySet()))
             stop(id);
+        OCCLUSION_CACHE.clear();
+        CARRIAGE_CACHE.clear();
+        lastCarriageScanTick = Long.MIN_VALUE;
     }
 
     private record PosSample(long tick, double x, double z, CarriageContraptionEntity carriage) {
     }
 
     private record DistSample(long tick, double distance) {
+    }
+
+    private record OcclusionSample(long tick, Vec3 ear, Vec3 source, float value) {
     }
 }

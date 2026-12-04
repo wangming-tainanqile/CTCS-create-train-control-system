@@ -834,12 +834,15 @@ public final class AtpController {
                     SCAN_DIAG.getOrDefault(train.id, "-"), describeSchedule(train));
         }
         LATEST_STATUS.put(train.id, status);
+        long now = level.getGameTime();
         Long last = LAST_STATUS_SEND.get(train.id);
         // A crash status must go out immediately; the normal 5-tick throttle
         // would otherwise leave the client hearing traction loops at the wreck.
-        if (!status.derailed && last != null && tickCounter - last < 5)
+        // Use game time, not tickCounter: tick() is invoked from several mixins,
+        // so tickCounter could fire packets up to 3x more often than intended.
+        if (!status.derailed && last != null && now - last < 5)
             return;
-        LAST_STATUS_SEND.put(train.id, tickCounter);
+        LAST_STATUS_SEND.put(train.id, now);
 
         TravellingPoint point = leadingPoint(train, train.currentlyBackwards);
         Vec3 pos = point == null || train.graph == null ? null : point.getPosition(train.graph);
