@@ -176,7 +176,7 @@ HUD 上会显示该车的 `P0–P9` 优先级与让行状态。因为多数人�
 | `safetyFactor` | `0.85` | 制动曲线安全系数，越小越保守 |
 | `stationWarningDistance` | `30.0` | 到站提示音触发距离 |
 | `passingSidingEnabled` | `true` | 是否启用低优先级列车右转进侧线的会让逻辑 |
-| `debugLogging` | `false` | 输出 `[CTCS]` 调试日志 |
+| `debugLogging` | `false` | 输出 `[CTCS]` / `[ATP]` 调试日志；已按每车每秒最多 1 条节流，不会刷爆 latest.log |
 
 其他数据文件：`config/cstc_train_profiles.json`（逐车参数）。
 

@@ -47,6 +47,15 @@ public final class AtpController {
     private static final Map<UUID, YieldInfo> YIELDING = new HashMap<>();
     private static long tickCounter = 0;
 
+    /**
+     * Debug logs are throttled by game time, not by {@link #tickCounter}.
+     * tick() is called from both TrainMixin and NavigationMixin, so the counter
+     * advances several times per game tick; using it as a modulo gate made the
+     * "[ATP]" line fire ~20x per second and flood latest.log.
+     */
+    private static final int DEBUG_LOG_INTERVAL_TICKS = 20;
+    private static final Map<UUID, Long> LAST_DEBUG_LOG_TICK = new HashMap<>();
+
     /** How many ticks a yield marker stays valid without being refreshed. */
     private static final long YIELD_TTL = 20L;
 
@@ -111,7 +120,7 @@ public final class AtpController {
 
     /** Compact distance formatting: MAX_VALUE (no obstacle) becomes "INF" instead of a 300-digit number. */
     static String fmtDist(double v) {
-        return v >= Double.MAX_VALUE / 2 ? "INF" : String.format("%.1f", v);
+        return v >= Double.MAX_VALUE / 2 ? "INF" : Double.toString(r1(v));
     }
 
     /**
@@ -140,7 +149,7 @@ public final class AtpController {
 
     /** Compact limit formatting: MAX_VALUE (uncapped) becomes "UNCAPPED". */
     static String fmtLimit(float v) {
-        return v >= Float.MAX_VALUE / 2 ? "UNCAPPED" : String.format("%.1f", v);
+        return v >= Float.MAX_VALUE / 2 ? "UNCAPPED" : Float.toString((float) r1(v));
     }
 
     /** Leading carriage position as "x,z" for pinning down a fixed stop coordinate. */
@@ -223,9 +232,9 @@ public final class AtpController {
             String destStr = dest == null ? "none" : dest.name + "@" + fmtDist(train.navigation.distanceToDestination);
             CSTCMod.LOGGER.warn("[TRACE] {} {} @({}) TARGET_CLEARED {}kmh -> {}kmh speed={}kmh "
                             + "cause={} atpZone={} atpHeld={} dest={} signal={} atp={}",
-                    head, train.id, trainPos(train), String.format("%.1f", prevTargetKmh),
-                    String.format("%.1f", curTargetKmh),
-                    String.format("%.1f", Math.abs(train.speed) * 72),
+                    head, train.id, trainPos(train), r1(prevTargetKmh),
+                    r1(curTargetKmh),
+                    r1(Math.abs(train.speed) * 72),
                     atpZeroedLast ? "ATP_STOP" : "CREATE_NAV_OR_SIGNAL",
                     LATEST_STATUS.getOrDefault(train.id, AtpStatus.CLEAR).zone,
                     HELD_TARGET.containsKey(train.id), destStr, signalBlocks(train),
@@ -305,11 +314,11 @@ public final class AtpController {
             if (cmp < 0) {
                 YIELDING.put(train.id, new YieldInfo(other.id, gameTime));
                 yielding = true;
-                if (CSTCConfig.debugLogging && tickCounter % 20 == 0) {
+                if (shouldDebugLog(level, train.id)) {
                     String oname = other.name != null ? other.name.getString() : "?";
                     CSTCMod.LOGGER.info("[ATP] YIELD self={} (pri={}) -> other={} (pri={}) dist={}m",
                             train.id, priority, oname + "/" + other.id, otherPriority,
-                            String.format("%.1f", closest));
+                            r1(closest));
                 }
                 break;
             }
@@ -368,13 +377,13 @@ public final class AtpController {
             // wall. Hard-stopping on a rolling train used to strand trains whose
             // only "obstacle" was a predecessor that was already pulling away.
             boolean obstacleRolling = other != null && Math.abs(other.speed) > 0.05;
-            if (CSTCConfig.debugLogging) {
+            if (shouldDebugLog(level, train.id)) {
                 String oname = other == null ? "LINE_END"
                         : (other.name != null ? other.name.getString() : "?") + "/" + other.id;
                 CSTCMod.LOGGER.info("[ATP] STOP {} obstacle={} dist={}m obstSpeed={}kmh "
                                 + "sameGraph={} rolling={} lineEnd={} aside={}",
-                        train.id, oname, String.format("%.1f", closest),
-                        other == null ? "n/a" : String.format("%.2f", Math.abs(other.speed) * 72),
+                        train.id, oname, r1(closest),
+                        other == null ? "n/a" : r2(Math.abs(other.speed) * 72),
                         other != null && other.graph == train.graph, obstacleRolling, lineEnd, aside);
             }
             if (!aside && !lineEnd && !obstacleRolling) {
@@ -408,19 +417,48 @@ public final class AtpController {
             // it here permanently destroys the driver's throttle intent and
             // leaves the train creeping at ~0 forever with no way to recover.
             train.speed = sign * maxSafeSpeed;
-            if (CSTCConfig.debugLogging && tickCounter % 20 == 0) {
+            if (shouldDebugLog(level, train.id)) {
                 String oname = other == null ? "LINE_END"
                         : (other.name != null ? other.name.getString() : "?") + "/" + other.id;
                 CSTCMod.LOGGER.info("[ATP] train={} obstacle={} distance={}m safeSpeed={} km/h "
                                 + "yielding={} aside={} pri={}/{}",
-                        train.id, oname, String.format("%.2f", closest),
-                        String.format("%.1f", maxSafeSpeed * 72), yielding, aside,
+                        train.id, oname, r2(closest),
+                        r1(maxSafeSpeed * 72), yielding, aside,
                         priority, other == null ? -1 : priorityOf(TrainProfileStore.get(other.id)));
             }
         }
 
         publish(level, train,
                 new AtpStatus(zone, closest, (float) (maxSafeSpeed * 72), maxSpeedKmh(train), train.derailed), yielding, aside);
+    }
+
+    /**
+     * Whether this train may emit one debug line now. Uses game time so the
+     * rate stays constant no matter how many mixins call tick() per tick.
+     * Also guards the logger level so a disabled INFO appender skips all of
+     * the string building below.
+     */
+    private static boolean shouldDebugLog(Level level, UUID trainId) {
+        if (!CSTCConfig.debugLogging || !CSTCMod.LOGGER.isInfoEnabled())
+            return false;
+        long now = level == null ? 0L : level.getGameTime();
+        if (trainId == null)
+            return true;
+        Long last = LAST_DEBUG_LOG_TICK.get(trainId);
+        if (last != null && now - last < DEBUG_LOG_INTERVAL_TICKS)
+            return false;
+        LAST_DEBUG_LOG_TICK.put(trainId, now);
+        return true;
+    }
+
+    /** Round to one decimal without String.format allocation on debug paths. */
+    private static double r1(double value) {
+        return Math.round(value * 10.0) / 10.0;
+    }
+
+    /** Round to two decimals for the closer STOP diagnostics. */
+    private static double r2(double value) {
+        return Math.round(value * 100.0) / 100.0;
     }
 
     private static int priorityOf(TrainProfile profile) {
@@ -781,7 +819,7 @@ public final class AtpController {
                                 boolean yielding, boolean passingAside) {
         if (!(level instanceof ServerLevel serverLevel))
             return;
-        if (CSTCConfig.debugLogging && tickCounter % 20 == 0) {
+        if (shouldDebugLog(level, train.id)) {
             String head = train.name != null ? train.name.getString() : "?";
             GlobalStation dest = train.navigation == null ? null : train.navigation.destination;
             String destStr = dest == null ? "none" : dest.name + "@" + AtpController.fmtDist(train.navigation.distanceToDestination);
@@ -789,8 +827,8 @@ public final class AtpController {
                     head, train.id, status.zone,
                     AtpController.fmtDist(status.distance),
                     AtpController.fmtLimit(status.limitKmh),
-                    String.format("%.1f", Math.abs(train.speed) * 72),
-                    String.format("%.1f", Math.abs(train.targetSpeed) * 72),
+                    r1(Math.abs(train.speed) * 72),
+                    r1(Math.abs(train.targetSpeed) * 72),
                     destStr, yielding, passingAside, HELD_TARGET.containsKey(train.id),
                     TrainModules.hasAtp(train, level),
                     SCAN_DIAG.getOrDefault(train.id, "-"), describeSchedule(train));

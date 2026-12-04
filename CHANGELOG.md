@@ -2,6 +2,14 @@
 
 本文件记录 1.0.0 之后的功能更新与修复。每条对应一个 GitHub Release。
 
+## v1.1.9 — 2026-12-04
+
+- 修复 `debugLogging=true` 时 `[ATP]` 日志刷屏导致卡顿的问题。
+  原先用全局 `tickCounter` 做 20 次取模，但 `tick()` 同时被 TrainMixin 与
+  NavigationMixin 调用，计数每游戏刻多次递增，实际每秒写入几十条日志。
+  现在按 `level.getGameTime()` 对每列车限流到最多 1 条/秒，并在记日志前检查
+  logger 级别；同时把 `String.format` 换成轻量取整，减少字符串分配。
+
 ## v1.1.8 — 2026-12-02
 
 - 开源许可证切换为 **AGPL-3.0-only**（OSI 认可的强 copyleft，含网络交互源代码义务）。
